@@ -43,6 +43,8 @@ public class RydeMeJobs : Script
 		JobSettings.Load();
 		jobs.Add(new RideJob());
 		jobs.Add(new FoodJob());
+		jobs.Add(new TowJob());
+		jobs.Add(new HuntJob());
 		base.Tick += OnTick;
 		base.KeyDown += OnKeyDown;
 		base.Aborted += OnAborted;
@@ -104,6 +106,17 @@ public class RydeMeJobs : Script
 			return;
 		}
 		nextJobTick = gameTime + 200;
+		for (int i = 0; i < jobs.Count; i++)
+		{
+			try
+			{
+				jobs[i].Background();
+			}
+			catch (Exception ex3)
+			{
+				Util.Log(jobs[i].ContactName + " background error: " + ex3.Message);
+			}
+		}
 		if (job == null)
 		{
 			return;
@@ -112,9 +125,9 @@ public class RydeMeJobs : Script
 		{
 			job.Update(gameTime);
 		}
-		catch (Exception ex3)
+		catch (Exception ex4)
 		{
-			Util.Log(job.ContactName + " error: " + ex3.GetType().Name + ": " + ex3.Message);
+			Util.Log(job.ContactName + " error: " + ex4.GetType().Name + ": " + ex4.Message);
 		}
 	}
 

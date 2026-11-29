@@ -18,5 +18,9 @@ public abstract class Job
 	{
 	}
 
+	public virtual void Background()
+	{
+	}
+
 	public abstract void Abort();
 }

@@ -1,0 +1,805 @@
+using System;
+using GTA;
+using GTA.Math;
+using GTA.Native;
+
+public class TowJob : Job
+{
+	private enum Kind
+	{
+		Tow,
+		Repair,
+		Combo
+	}
+
+	private enum State
+	{
+		Idle,
+		GetTruck,
+		ToCar,
+		Repairing,
+		Hooking,
+		Boarding,
+		Routing,
+		Towing,
+		Leaving
+	}
+
+	private const string S = "rydemetow";
+
+	private readonly float towBase;
+
+	private readonly float towPerKm;
+
+	private readonly float repairPay;
+
+	private readonly float inspectFee;
+
+	private readonly float callMin;
+
+	private readonly float callMax;
+
+	private readonly float awayM;
+
+	private readonly int awayMs;
+
+	private readonly int repairMs;
+
+	private readonly int weightTow;
+
+	private readonly int weightRepair;
+
+	private readonly int weightCombo;
+
+	private readonly bool useButton;
+
+	private readonly int button;
+
+	private static readonly string[] CarModels = new string[21]
+	{
+		"asea", "asterope", "emperor", "fugitive", "ingot", "intruder", "premier", "primo", "regina", "stanier",
+		"stratum", "surge", "tailgater", "washington", "blista", "dilettante", "issi2", "panto", "prairie", "warrener",
+		"glendale"
+	};
+
+	private static readonly Vector3 Depot = new Vector3(391.47f, -1637.98f, 29.32f);
+
+	private static readonly Vector3[] Dropoffs = new Vector3[2]
+	{
+		new Vector3(391.47f, -1637.98f, 29.32f),
+		new Vector3(-365.43f, -131.81f, 37.87f)
+	};
+
+	private static readonly string[] DropoffNames = new string[2] { "the impound lot", "LS Customs" };
+
+	private State state;
+
+	private int stateSince;
+
+	private Kind kind;
+
+	private int truck;
+
+	private bool truckFrozen;
+
+	private int car;
+
+	private int owner;
+
+	private bool carFrozen;
+
+	private bool ownerFrozen;
+
+	private Vector3 carSpot;
+
+	private Blip blip;
+
+	private int awaySince = -1;
+
+	private int dropIndex;
+
+	private float routeMeters;
+
+	private int pay;
+
+	private readonly bool[] done = new bool[2];
+
+	private int working = -1;
+
+	private int workStart;
+
+	private string helpText;
+
+	private int pendingOwner;
+
+	private int pendingCar;
+
+	private int pendingUntil;
+
+	public override bool Active => state != State.Idle;
+
+	public TowJob()
+	{
+		ContactName = JobSettings.Str("rydemetow", "ContactName", "RydeMeTow");
+		ContactIndex = Math.Max(0, (int)JobSettings.Num("rydemetow", "ContactIndex", 42f));
+		RequestKey = JobSettings.Key("rydemetow", "RequestKey");
+		towBase = JobSettings.Num("rydemetow", "TowBase", 25f);
+		towPerKm = JobSettings.Num("rydemetow", "TowPerKm", 12f);
+		repairPay = JobSettings.Num("rydemetow", "RepairPay", 60f);
+		inspectFee = JobSettings.Num("rydemetow", "InspectFee", 30f);
+		callMin = JobSettings.Num("rydemetow", "CallMin", 200f);
+		callMax = Math.Max(callMin + 100f, JobSettings.Num("rydemetow", "CallMax", 1500f));
+		awayM = JobSettings.Num("rydemetow", "AwayMetres", 60f);
+		awayMs = (int)(JobSettings.Num("rydemetow", "AwaySeconds", 20f) * 1000f);
+		repairMs = (int)(JobSettings.Num("rydemetow", "RepairSeconds", 3f) * 1000f);
+		weightTow = Math.Max(0, (int)JobSettings.Num("rydemetow", "WeightTow", 1f));
+		weightRepair = Math.Max(0, (int)JobSettings.Num("rydemetow", "WeightRepair", 1f));
+		weightCombo = Math.Max(0, (int)JobSettings.Num("rydemetow", "WeightRepairThenTow", 1f));
+		useButton = JobSettings.Str("rydemetow", "RepairMode", "Button").ToLowerInvariant() != "stand";
+		button = (int)JobSettings.Num("rydemetow", "RepairControl", 51f);
+	}
+
+	private void Msg(string subject, string text)
+	{
+		Util.Msg(ContactName, subject, text);
+	}
+
+	private void Log(string s)
+	{
+		Util.Log("[tow] " + s);
+	}
+
+	private static bool IsTowTruck(int veh)
+	{
+		if (veh == 0)
+		{
+			return false;
+		}
+		int num = Function.Call<int>(Hash.GET_ENTITY_MODEL, veh);
+		if (num != Util.Joaat("towtruck"))
+		{
+			return num == Util.Joaat("towtruck2");
+		}
+		return true;
+	}
+
+	private static int DrivenTowTruck()
+	{
+		int handle = Game.Player.Character.Handle;
+		if (!Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, handle, false))
+		{
+			return 0;
+		}
+		int num = Function.Call<int>(Hash.GET_VEHICLE_PED_IS_IN, handle, false);
+		if (Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, num, -1, false) != handle)
+		{
+			return 0;
+		}
+		if (!IsTowTruck(num) || !Function.Call<bool>(Hash.IS_VEHICLE_DRIVEABLE, num, false))
+		{
+			return 0;
+		}
+		return num;
+	}
+
+	public override string Request()
+	{
+		if (state != State.Idle)
+		{
+			Fail("Job cancelled.", ownerWalks: true);
+			return null;
+		}
+		if (Util.OnMission())
+		{
+			return "No jobs during a mission.";
+		}
+		Player player = Game.Player;
+		if (player.IsDead)
+		{
+			return "Unavailable.";
+		}
+		if (player.WantedLevel > 0)
+		{
+			return "We don't dispatch drivers the police are after.";
+		}
+		if (DrivenTowTruck() != 0)
+		{
+			return StartJob();
+		}
+		if ((!Util.Exists(truck) || Util.Dead(truck) || !Function.Call<bool>(Hash.IS_VEHICLE_DRIVEABLE, truck, false)) && !SpawnDepotTruck())
+		{
+			return "No tow trucks available right now. Try again in a bit.";
+		}
+		blip = Util.SetBlip(blip, Util.Pos(truck), "RydeMeTow truck", 3);
+		Enter(State.GetTruck);
+		Log("job: get the depot truck");
+		return "Your tow truck is at the depot. Get in it and we'll send you a job.";
+	}
+
+	private bool SpawnDepotTruck()
+	{
+		int num = Util.Joaat("towtruck");
+		if (!LoadModel(num))
+		{
+			return false;
+		}
+		truck = Function.Call<int>(Hash.CREATE_VEHICLE, num, Depot.X, Depot.Y, Depot.Z + 0.5f, 0f, false, true, false);
+		Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, num);
+		if (truck == 0)
+		{
+			return false;
+		}
+		Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, truck, true, true);
+		Function.Call(Hash.SET_VEHICLE_HAS_BEEN_OWNED_BY_PLAYER, truck, true);
+		Function.Call(Hash.SET_VEHICLE_NEEDS_TO_BE_HOTWIRED, truck, false);
+		Function.Call(Hash.SET_VEHICLE_DOORS_LOCKED, truck, 1);
+		Function.Call(Hash.FREEZE_ENTITY_POSITION, truck, true);
+		truckFrozen = true;
+		return true;
+	}
+
+	private static bool LoadModel(int model)
+	{
+		if (!Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, model))
+		{
+			return false;
+		}
+		Function.Call(Hash.REQUEST_MODEL, model);
+		int num = Game.GameTime + 3000;
+		while (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, model))
+		{
+			if (Game.GameTime > num)
+			{
+				return false;
+			}
+			Script.Wait(0);
+		}
+		return true;
+	}
+
+	private string StartJob()
+	{
+		int num = weightTow + weightRepair + weightCombo;
+		if (num <= 0)
+		{
+			kind = Kind.Tow;
+		}
+		else
+		{
+			int num2 = Util.Rng.Next(num);
+			kind = ((num2 >= weightTow) ? ((num2 < weightTow + weightRepair) ? Kind.Repair : Kind.Combo) : Kind.Tow);
+		}
+		if (!Util.FindRoadSpot(Game.Player.Character.Position, callMin, callMax, out var node, out var heading))
+		{
+			return "No calls nearby right now. Try again in a bit.";
+		}
+		if (!SpawnBrokenCar(node, heading))
+		{
+			return "No calls nearby right now. Try again in a bit.";
+		}
+		done[0] = (done[1] = false);
+		working = -1;
+		awaySince = -1;
+		blip = Util.SetBlip(blip, carSpot, "RydeMeTow call", 17);
+		Enter(State.ToCar);
+		string text = Util.StreetName(carSpot);
+		Log("job: " + kind.ToString() + " at " + Util.Fmt(carSpot) + " " + text);
+		return ((kind == Kind.Tow) ? "Broken-down car needs a tow" : "Broken-down car needs a mechanic") + ((text.Length > 0) ? (" on " + text) : "") + ". Follow the GPS.";
+	}
+
+	private bool SpawnBrokenCar(Vector3 node, float heading)
+	{
+		float num = heading * (float)Math.PI / 180f;
+		Vector3 vector = new Vector3((float)Math.Cos(num), (float)Math.Sin(num), 0f);
+		Vector3 vector2 = node + vector * 3.5f;
+		int num2 = 0;
+		for (int i = 0; i < 5; i++)
+		{
+			if (num2 != 0)
+			{
+				break;
+			}
+			int num3 = Util.Joaat(CarModels[Util.Rng.Next(CarModels.Length)]);
+			if (Function.Call<bool>(Hash.IS_MODEL_IN_CDIMAGE, num3))
+			{
+				num2 = num3;
+			}
+		}
+		if (num2 == 0 || !LoadModel(num2))
+		{
+			return false;
+		}
+		car = Function.Call<int>(Hash.CREATE_VEHICLE, num2, vector2.X, vector2.Y, vector2.Z + 0.5f, heading, false, true, false);
+		Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, num2);
+		if (car == 0)
+		{
+			return false;
+		}
+		Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, car, true, true);
+		Function.Call(Hash.FREEZE_ENTITY_POSITION, car, true);
+		Function.Call(Hash.SET_VEHICLE_ENGINE_ON, car, false, true, true);
+		Function.Call(Hash.SET_VEHICLE_ENGINE_HEALTH, car, 100f);
+		Function.Call(Hash.SET_VEHICLE_INDICATOR_LIGHTS, car, 0, true);
+		Function.Call(Hash.SET_VEHICLE_INDICATOR_LIGHTS, car, 1, true);
+		if (kind != Kind.Tow)
+		{
+			Function.Call(Hash.SET_VEHICLE_DOOR_OPEN, car, 4, false, false);
+		}
+		carFrozen = true;
+		carSpot = vector2;
+		owner = Util.SpawnWaitingPed(node + vector * 6f, heading + 90f);
+		if (owner == 0)
+		{
+			Util.DeleteEntity(car);
+			car = 0;
+			return false;
+		}
+		ownerFrozen = true;
+		return true;
+	}
+
+	public override void Update(int now)
+	{
+		if (state == State.Idle)
+		{
+			return;
+		}
+		Player player = Game.Player;
+		Ped character = player.Character;
+		if (character == null || !character.Exists() || player.IsDead)
+		{
+			Fail(null, ownerWalks: false);
+			return;
+		}
+		if (Util.OnMission())
+		{
+			Fail("Job cancelled: you're busy.", ownerWalks: false);
+			return;
+		}
+		if (player.WantedLevel > 0)
+		{
+			Fail("Job cancelled. Police attention.", ownerWalks: true);
+			return;
+		}
+		int handle = character.Handle;
+		Vector3 position = character.Position;
+		if (state == State.GetTruck)
+		{
+			if (!Util.Exists(truck) || Util.Dead(truck))
+			{
+				Fail("Your tow truck is gone. Call again for another.", ownerWalks: false);
+				return;
+			}
+			if (truckFrozen && Util.Dist2(position, Util.Pos(truck)) < 120f && Function.Call<bool>(Hash.HAS_COLLISION_LOADED_AROUND_ENTITY, truck))
+			{
+				Function.Call(Hash.FREEZE_ENTITY_POSITION, truck, false);
+				Function.Call(Hash.SET_VEHICLE_ON_GROUND_PROPERLY, truck, 5f);
+				truckFrozen = false;
+			}
+			if (DrivenTowTruck() != 0)
+			{
+				Util.RemoveBlip(blip);
+				blip = null;
+				state = State.Idle;
+				string text = StartJob();
+				Msg((state == State.Idle) ? "No job" : "New job", text);
+			}
+			return;
+		}
+		if (!Util.Exists(car) || Util.Dead(car))
+		{
+			Fail("The car's gone. Job cancelled.", ownerWalks: true);
+			return;
+		}
+		if (!Util.Exists(owner) || Util.Dead(owner))
+		{
+			Fail("The owner is gone. Job cancelled.", ownerWalks: false);
+			return;
+		}
+		int num = DrivenTowTruck();
+		if (num != 0)
+		{
+			truck = num;
+		}
+		bool flag = Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, handle, false);
+		Vector3 b = Util.Pos(car);
+		float num2 = Util.Dist2(position, b);
+		if (!flag)
+		{
+			if (Math.Min((Util.Exists(truck) && !Util.Dead(truck)) ? Util.Dist2(position, Util.Pos(truck)) : float.MaxValue, num2) > awayM)
+			{
+				if (awaySince < 0)
+				{
+					awaySince = now;
+				}
+				else if (now - awaySince > awayMs)
+				{
+					Fail("You wandered off. Job cancelled.", ownerWalks: true);
+					return;
+				}
+			}
+			else
+			{
+				awaySince = -1;
+			}
+		}
+		else
+		{
+			awaySince = -1;
+		}
+		KeepWaiting(num2);
+		switch (state)
+		{
+		case State.ToCar:
+			if (num2 < 40f)
+			{
+				Util.RemoveBlip(blip);
+				blip = null;
+				if (kind == Kind.Tow)
+				{
+					Msg("On scene", "Hook the car up to your truck.");
+					Enter(State.Hooking);
+				}
+				else
+				{
+					Msg("On scene", "Check the car: front and back.");
+					Enter(State.Repairing);
+				}
+			}
+			break;
+		case State.Repairing:
+			StepRepair(now, handle, position, flag);
+			break;
+		case State.Hooking:
+			if (Util.Exists(truck) && Function.Call<bool>(Hash.IS_VEHICLE_ATTACHED_TO_TOW_TRUCK, truck, car))
+			{
+				Function.Call(Hash.FREEZE_ENTITY_POSITION, owner, false);
+				ownerFrozen = false;
+				Function.Call(Hash.CLEAR_PED_TASKS, owner);
+				Function.Call(Hash.TASK_ENTER_VEHICLE, owner, truck, 20000, 0, 1f, 1, 0);
+				Enter(State.Boarding);
+			}
+			break;
+		case State.Boarding:
+			if (!Function.Call<bool>(Hash.IS_VEHICLE_ATTACHED_TO_TOW_TRUCK, truck, car))
+			{
+				Enter(State.Hooking);
+			}
+			else if (Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, owner, truck, false))
+			{
+				dropIndex = Util.Rng.Next(Dropoffs.Length);
+				blip = Util.SetBlip(blip, Dropoffs[dropIndex], "RydeMeTow drop-off", 17);
+				Enter(State.Routing);
+			}
+			else if (now - stateSince > 20000)
+			{
+				Function.Call(Hash.TASK_ENTER_VEHICLE, owner, truck, 20000, 0, 1f, 1, 0);
+				stateSince = now;
+			}
+			break;
+		case State.Routing:
+		{
+			bool flag2 = Function.Call<bool>(Hash.GET_GPS_BLIP_ROUTE_FOUND);
+			if (flag2 || now - stateSince > 3000)
+			{
+				int num4 = (flag2 ? Function.Call<int>(Hash.GET_GPS_BLIP_ROUTE_LENGTH) : 0);
+				routeMeters = ((num4 > 0) ? ((float)num4) : (Util.Dist2(position, Dropoffs[dropIndex]) * 1.3f));
+				pay = (int)Math.Round(towBase + towPerKm * routeMeters / 1000f + ((kind == Kind.Combo) ? inspectFee : 0f));
+				Msg("Tow started", "Take it to " + DropoffNames[dropIndex] + ". " + (routeMeters / 1000f).ToString("0.0") + " km, pay $" + pay + ".");
+				Log("tow: to " + DropoffNames[dropIndex] + ", route " + (int)routeMeters + " m, pay $" + pay);
+				Enter(State.Towing);
+			}
+			break;
+		}
+		case State.Towing:
+		{
+			if (!Function.Call<bool>(Hash.IS_VEHICLE_ATTACHED_TO_TOW_TRUCK, truck, car))
+			{
+				if (stateSince >= 0 && now - stateSince > 2000)
+				{
+					Msg("Car came loose", "Hook it back up.");
+					Util.RemoveBlip(blip);
+					blip = null;
+					Enter(State.Hooking);
+				}
+				break;
+			}
+			float num3 = Function.Call<float>(Hash.GET_ENTITY_SPEED, truck);
+			if (num != 0 && Util.Dist2(position, Dropoffs[dropIndex]) < 25f && num3 < 1.5f)
+			{
+				Function.Call(Hash.DETACH_VEHICLE_FROM_TOW_TRUCK, truck, car);
+				Function.Call(Hash.TASK_LEAVE_VEHICLE, owner, truck, 0);
+				Util.RemoveBlip(blip);
+				blip = null;
+				Enter(State.Leaving);
+			}
+			break;
+		}
+		case State.Leaving:
+			if (!Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, owner, truck, false) || now - stateSince > 8000)
+			{
+				Complete(pay, "Car delivered");
+			}
+			break;
+		}
+	}
+
+	private void KeepWaiting(float dCar)
+	{
+		if (carFrozen && dCar < 100f && Function.Call<bool>(Hash.HAS_COLLISION_LOADED_AROUND_ENTITY, car))
+		{
+			Function.Call(Hash.FREEZE_ENTITY_POSITION, car, false);
+			Function.Call(Hash.SET_VEHICLE_ON_GROUND_PROPERLY, car, 5f);
+			carFrozen = false;
+		}
+		if (ownerFrozen && state != State.Boarding && dCar < 100f && Util.GroundAndRelease(owner))
+		{
+			ownerFrozen = false;
+		}
+	}
+
+	private Vector3 MarkerPos(int i)
+	{
+		OutputArgument outputArgument = new OutputArgument();
+		OutputArgument outputArgument2 = new OutputArgument();
+		Function.Call(Hash.GET_MODEL_DIMENSIONS, Function.Call<int>(Hash.GET_ENTITY_MODEL, car), outputArgument, outputArgument2);
+		Vector3 result = outputArgument.GetResult<Vector3>();
+		Vector3 result2 = outputArgument2.GetResult<Vector3>();
+		float num = ((i == 0) ? (result2.Y + 0.6f) : (result.Y - 0.6f));
+		Vector3 result3 = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, car, 0f, num, 0f);
+		result3.Z = Util.Pos(car).Z;
+		return result3;
+	}
+
+	private void StepRepair(int now, int me, Vector3 myPos, bool inVeh)
+	{
+		helpText = null;
+		if (inVeh)
+		{
+			working = -1;
+			return;
+		}
+		for (int i = 0; i < 2; i++)
+		{
+			if (done[i])
+			{
+				continue;
+			}
+			Vector3 b = MarkerPos(i);
+			bool flag = Util.Dist2(myPos, b) < 1.2f && Math.Abs(myPos.Z - b.Z) < 2.5f;
+			if (working == i)
+			{
+				if (!flag)
+				{
+					working = -1;
+					Help("Stay at the car to finish.");
+				}
+				else if (now - workStart >= repairMs)
+				{
+					done[i] = true;
+					working = -1;
+					Msg((i == 0) ? "Front checked" : "Back checked", (done[0] && done[1]) ? "" : (done[0] ? "Now check the back." : "Now check the front."));
+				}
+				else
+				{
+					Help("Working... " + (int)Math.Ceiling((double)(repairMs - (now - workStart)) / 1000.0) + "s");
+				}
+			}
+			else if (flag && working < 0)
+			{
+				if (!useButton)
+				{
+					working = i;
+					workStart = now;
+				}
+				else
+				{
+					Help("Press ~INPUT_CONTEXT~ to work on the " + ((i == 0) ? "front" : "back") + ".");
+				}
+			}
+		}
+		if (done[0] && done[1])
+		{
+			helpText = null;
+			if (kind == Kind.Repair)
+			{
+				FinishRepair();
+				return;
+			}
+			Msg("Can't fix it here", "It needs a shop. Hook it up to your truck.");
+			Function.Call(Hash.SET_VEHICLE_DOOR_SHUT, car, 4, false);
+			Enter(State.Hooking);
+		}
+	}
+
+	private void TryStart(int now, Vector3 myPos)
+	{
+		if (state != State.Repairing || !useButton || working >= 0 || (!Function.Call<bool>(Hash.IS_CONTROL_JUST_PRESSED, 0, button) && !Function.Call<bool>(Hash.IS_DISABLED_CONTROL_JUST_PRESSED, 0, button)))
+		{
+			return;
+		}
+		for (int i = 0; i < 2; i++)
+		{
+			if (!done[i])
+			{
+				Vector3 b = MarkerPos(i);
+				if (Util.Dist2(myPos, b) < 1.2f && Math.Abs(myPos.Z - b.Z) < 2.5f)
+				{
+					working = i;
+					workStart = now;
+					break;
+				}
+			}
+		}
+	}
+
+	private void FinishRepair()
+	{
+		Function.Call(Hash.SET_VEHICLE_FIXED, car);
+		Function.Call(Hash.SET_VEHICLE_ENGINE_HEALTH, car, 1000f);
+		Function.Call(Hash.SET_VEHICLE_DOOR_SHUT, car, 4, false);
+		Function.Call(Hash.SET_VEHICLE_INDICATOR_LIGHTS, car, 0, false);
+		Function.Call(Hash.SET_VEHICLE_INDICATOR_LIGHTS, car, 1, false);
+		Function.Call(Hash.FREEZE_ENTITY_POSITION, owner, false);
+		Function.Call(Hash.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, owner, false);
+		Function.Call(Hash.CLEAR_PED_TASKS, owner);
+		Function.Call(Hash.TASK_ENTER_VEHICLE, owner, car, 15000, -1, 1f, 1, 0);
+		Complete((int)Math.Round(repairPay), "Car fixed");
+	}
+
+	private void Help(string text)
+	{
+		helpText = text;
+	}
+
+	private static void ShowHelp(string text)
+	{
+		Function.Call(Hash.BEGIN_TEXT_COMMAND_DISPLAY_HELP, "STRING");
+		Function.Call(Hash.ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME, text);
+		Function.Call(Hash.END_TEXT_COMMAND_DISPLAY_HELP, 0, false, false, -1);
+	}
+
+	public override void Frame()
+	{
+		if (state != State.Repairing || car == 0 || !Util.Exists(car))
+		{
+			return;
+		}
+		Vector3 position = Game.Player.Character.Position;
+		if (Util.Dist2(position, Util.Pos(car)) > 40f)
+		{
+			return;
+		}
+		TryStart(Game.GameTime, position);
+		if (helpText != null)
+		{
+			ShowHelp(helpText);
+		}
+		for (int i = 0; i < 2; i++)
+		{
+			if (!done[i])
+			{
+				Vector3 vector = MarkerPos(i);
+				Function.Call(Hash.DRAW_MARKER, 1, vector.X, vector.Y, vector.Z - 1f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 0.6f, 255, 200, 0, 120, false, false, 2, false, 0, 0, false);
+			}
+		}
+	}
+
+	private void Complete(int amount, string subject)
+	{
+		Game.Player.Money += amount;
+		Msg(subject, "+$" + amount + ". Thanks for working with " + ContactName + ".");
+		Log("done (" + kind.ToString() + "): paid $" + amount);
+		if (kind == Kind.Repair)
+		{
+			ReleaseLater(owner, car);
+		}
+		else
+		{
+			Util.ReleasePed(owner, walkOff: true);
+			ReleaseEntity(car);
+		}
+		Clear();
+	}
+
+	private void ReleaseLater(int ped, int veh)
+	{
+		pendingOwner = ped;
+		pendingCar = veh;
+		pendingUntil = Game.GameTime + 20000;
+	}
+
+	public override void Background()
+	{
+		if (pendingOwner == 0)
+		{
+			return;
+		}
+		bool flag = !Util.Exists(pendingOwner) || Util.Dead(pendingOwner) || !Util.Exists(pendingCar);
+		if (!flag && Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, pendingOwner, pendingCar, false))
+		{
+			Function.Call(Hash.TASK_VEHICLE_DRIVE_WANDER, pendingOwner, pendingCar, 15f, 786603);
+			Function.Call(Hash.SET_PED_KEEP_TASK, pendingOwner, true);
+			flag = true;
+		}
+		if (!flag && Game.GameTime <= pendingUntil)
+		{
+			return;
+		}
+		if (Util.Exists(pendingOwner))
+		{
+			Entity entity = Entity.FromHandle(pendingOwner);
+			if (entity != null)
+			{
+				entity.MarkAsNoLongerNeeded();
+			}
+		}
+		ReleaseEntity(pendingCar);
+		pendingOwner = (pendingCar = 0);
+	}
+
+	private static void ReleaseEntity(int h)
+	{
+		if (Util.Exists(h))
+		{
+			Function.Call(Hash.FREEZE_ENTITY_POSITION, h, false);
+			Entity entity = Entity.FromHandle(h);
+			if (entity != null)
+			{
+				entity.MarkAsNoLongerNeeded();
+			}
+		}
+	}
+
+	private void Fail(string message, bool ownerWalks)
+	{
+		if (message != null)
+		{
+			Msg("Job cancelled", message);
+		}
+		Log("cancel: " + (message ?? "player dead"));
+		if (Util.Exists(truck) && Util.Exists(car) && Function.Call<bool>(Hash.IS_VEHICLE_ATTACHED_TO_TOW_TRUCK, truck, car))
+		{
+			Function.Call(Hash.DETACH_VEHICLE_FROM_TOW_TRUCK, truck, car);
+		}
+		Util.ReleasePed(owner, ownerWalks);
+		ReleaseEntity(car);
+		Clear();
+	}
+
+	private void Clear()
+	{
+		Util.RemoveBlip(blip);
+		blip = null;
+		car = (owner = 0);
+		carFrozen = (ownerFrozen = false);
+		working = -1;
+		awaySince = -1;
+		state = State.Idle;
+	}
+
+	public override void Abort()
+	{
+		Util.RemoveBlip(blip);
+		blip = null;
+		Util.DeleteEntity(owner);
+		Util.DeleteEntity(car);
+		if (pendingOwner != 0)
+		{
+			Util.DeleteEntity(pendingOwner);
+		}
+		if (pendingCar != 0)
+		{
+			Util.DeleteEntity(pendingCar);
+		}
+		ReleaseEntity(truck);
+		car = (owner = (pendingOwner = (pendingCar = 0)));
+		state = State.Idle;
+	}
+
+	private void Enter(State s)
+	{
+		state = s;
+		stateSince = Game.GameTime;
+	}
+}
