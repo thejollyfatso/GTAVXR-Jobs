@@ -16,9 +16,11 @@ public static class JobSettings
 
 	private const string FoodDefaults = "\r\n[RydeMeat]\r\n; ----- RydeMeat (food delivery) -----\r\nContactName=RydeMeat\r\nContactIndex=41\r\nRequestKey=None\r\n; pay = BaseFare + PerKm x route km (restaurant to customer)\r\nBaseFare=10\r\nPerKm=8\r\n; how far away the restaurant is, and how far the customer is from it (metres, straight line)\r\nPickupMin=100\r\nPickupMax=2500\r\nDropoffMin=500\r\nDropoffMax=3500\r\n; job fails if you're this far from both your car and the current marker...\r\nAwayMetres=60\r\n; ...for this long\r\nAwaySeconds=20\r\n; a spot is skipped if no road is this close to it\r\nMaxCurbMetres=60\r\n";
 
-	private const string TowDefaults = "\r\n[RydeMeTow]\r\n; ----- RydeMeTow (tow truck: tow, repair, or repair that ends in a tow) -----\r\nContactName=RydeMeTow\r\nContactIndex=42\r\nRequestKey=None\r\n; odds of each job type (relative weights)\r\nWeightTow=1\r\nWeightRepair=1\r\nWeightRepairThenTow=1\r\n; tow pay = TowBase + TowPerKm x route km; repair pays RepairPay; a failed repair adds InspectFee to the tow pay\r\nTowBase=25\r\nTowPerKm=12\r\nRepairPay=60\r\nInspectFee=30\r\n; how far away calls come from (metres, straight line)\r\nCallMin=200\r\nCallMax=1500\r\n; Button = press the context button at each marker; Stand = just stand there\r\nRepairMode=Button\r\n; game control id for the button (51 = INPUT_CONTEXT, the usual 'E' action)\r\nRepairControl=51\r\n; seconds of work at each marker\r\nRepairSeconds=3\r\nAwayMetres=60\r\nAwaySeconds=20\r\n";
+	private const string TowDefaults = "\r\n[RydeMeTow]\r\n; ----- TowRyde Co. (tow truck: tow, repair, or repair that ends in a tow) -----\r\nContactName=TowRyde Co.\r\nContactIndex=42\r\nRequestKey=None\r\n; odds of each job type (relative weights)\r\nWeightTow=1\r\nWeightRepair=1\r\nWeightRepairThenTow=1\r\n; tow pay = TowBase + TowPerKm x route km; repair pays RepairPay; a failed repair adds InspectFee to the tow pay\r\nTowBase=25\r\nTowPerKm=12\r\nRepairPay=60\r\nInspectFee=30\r\n; how far away calls come from (metres, straight line)\r\nCallMin=200\r\nCallMax=1500\r\n; Button = press the context button at each marker; Stand = just stand there\r\nRepairMode=Button\r\n; game control id for the button (51 = INPUT_CONTEXT, the usual 'E' action)\r\nRepairControl=51\r\n; seconds of work at each marker\r\nRepairSeconds=3\r\nAwayMetres=60\r\nAwaySeconds=20\r\n";
 
-	private const string HuntDefaults = "\r\n[Headhunter]\r\n; ----- Headhunter (a contract on one target who fights or flees) -----\r\nContactName=Headhunter\r\nContactIndex=43\r\nRequestKey=None\r\n; paid when the target dies\r\nPay=1000\r\nTimeLimitSeconds=360\r\n; how far away the target is (metres, straight line)\r\nTargetMin=400\r\nTargetMax=1200\r\n; percent of targets that fight (the rest flee)\r\nFightChance=50\r\n; percent of targets already alerted: they react as soon as they load in near you\r\nAlertedChance=50\r\n; unaware targets also react when you get this close\r\nNoticeMetres=20\r\n";
+	private const string HuntDefaults = "\r\n[Headhunter]\r\n; ----- Madrazo Cleanup Service (a contract on one target who fights or flees) -----\r\nContactName=Madrazo Cleanup Service\r\nContactIndex=43\r\nRequestKey=None\r\n; paid when the target dies\r\nPay=1000\r\nTimeLimitSeconds=360\r\n; how far away the target is (metres, straight line)\r\nTargetMin=400\r\nTargetMax=1200\r\n; percent of targets that fight (the rest flee)\r\nFightChance=50\r\n; odds of each awareness type (relative weights)\r\n;   alerted: reacts as soon as they load in near you\r\n;   ready:   reacts when you come within ReadyMetres (or hurt them)\r\n;   unaware: reacts only when you come within UnawareMetres (or hurt them)\r\nWeightAlerted=2\r\nWeightReady=1\r\nWeightUnaware=1\r\nReadyMetres=30\r\nUnawareMetres=5\r\n";
+
+	private const string HuntAwareness = "; odds of each awareness type (relative weights)\r\n;   alerted: reacts as soon as they load in near you\r\n;   ready:   reacts when you come within ReadyMetres (or hurt them)\r\n;   unaware: reacts only when you come within UnawareMetres (or hurt them)\r\nWeightAlerted=2\r\nWeightReady=1\r\nWeightUnaware=1\r\nReadyMetres=30\r\nUnawareMetres=5\r\n";
 
 	public static bool LogOn
 	{
@@ -40,63 +42,126 @@ public static class JobSettings
 			Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), "GTAVXR Mods");
 			Directory.CreateDirectory(Dir);
 			LogPath = Path.Combine(Dir, "RydeMe.log");
-			string path = Path.Combine(Dir, "RydeMe.ini");
-			if (!File.Exists(path))
+			string text = Path.Combine(Dir, "RydeMe.ini");
+			if (!File.Exists(text))
 			{
-				File.WriteAllText(path, "; RydeMe settings. Edit and restart the game to apply.\r\n[Settings]\r\n; ----- RydeMe (rideshare) -----\r\n; name shown in the phone's contacts\r\nContactName=RydeMe\r\n; contact slot; change only if another phone mod uses the same slot\r\nContactIndex=40\r\n; optional key that does the same as calling the contact (None = off).\r\n; Any key name from System.Windows.Forms.Keys: F10, NumPad7, Insert, ...\r\nRequestKey=None\r\n; fare = BaseFare + PerKm x route km (pickup to dropoff)\r\nBaseFare=15\r\nPerKm=10\r\n; how far away riders wait, and how far they want to go (metres, straight line)\r\nPickupMin=150\r\nPickupMax=800\r\nDropoffMin=600\r\nDropoffMax=3000\r\n; job fails after this long out of the car\r\nOutOfCarSeconds=20\r\n; write job events to RydeMe.log in this folder\r\nLog=true\r\n\r\n[RydeMeat]\r\n; ----- RydeMeat (food delivery) -----\r\nContactName=RydeMeat\r\nContactIndex=41\r\nRequestKey=None\r\n; pay = BaseFare + PerKm x route km (restaurant to customer)\r\nBaseFare=10\r\nPerKm=8\r\n; how far away the restaurant is, and how far the customer is from it (metres, straight line)\r\nPickupMin=100\r\nPickupMax=2500\r\nDropoffMin=500\r\nDropoffMax=3500\r\n; job fails if you're this far from both your car and the current marker...\r\nAwayMetres=60\r\n; ...for this long\r\nAwaySeconds=20\r\n; a spot is skipped if no road is this close to it\r\nMaxCurbMetres=60\r\n\r\n[RydeMeTow]\r\n; ----- RydeMeTow (tow truck: tow, repair, or repair that ends in a tow) -----\r\nContactName=RydeMeTow\r\nContactIndex=42\r\nRequestKey=None\r\n; odds of each job type (relative weights)\r\nWeightTow=1\r\nWeightRepair=1\r\nWeightRepairThenTow=1\r\n; tow pay = TowBase + TowPerKm x route km; repair pays RepairPay; a failed repair adds InspectFee to the tow pay\r\nTowBase=25\r\nTowPerKm=12\r\nRepairPay=60\r\nInspectFee=30\r\n; how far away calls come from (metres, straight line)\r\nCallMin=200\r\nCallMax=1500\r\n; Button = press the context button at each marker; Stand = just stand there\r\nRepairMode=Button\r\n; game control id for the button (51 = INPUT_CONTEXT, the usual 'E' action)\r\nRepairControl=51\r\n; seconds of work at each marker\r\nRepairSeconds=3\r\nAwayMetres=60\r\nAwaySeconds=20\r\n\r\n[Headhunter]\r\n; ----- Headhunter (a contract on one target who fights or flees) -----\r\nContactName=Headhunter\r\nContactIndex=43\r\nRequestKey=None\r\n; paid when the target dies\r\nPay=1000\r\nTimeLimitSeconds=360\r\n; how far away the target is (metres, straight line)\r\nTargetMin=400\r\nTargetMax=1200\r\n; percent of targets that fight (the rest flee)\r\nFightChance=50\r\n; percent of targets already alerted: they react as soon as they load in near you\r\nAlertedChance=50\r\n; unaware targets also react when you get this close\r\nNoticeMetres=20\r\n");
+				File.WriteAllText(text, "; RydeMe settings. Edit and restart the game to apply.\r\n[Settings]\r\n; ----- RydeMe (rideshare) -----\r\n; name shown in the phone's contacts\r\nContactName=RydeMe\r\n; contact slot; change only if another phone mod uses the same slot\r\nContactIndex=40\r\n; optional key that does the same as calling the contact (None = off).\r\n; Any key name from System.Windows.Forms.Keys: F10, NumPad7, Insert, ...\r\nRequestKey=None\r\n; fare = BaseFare + PerKm x route km (pickup to dropoff)\r\nBaseFare=15\r\nPerKm=10\r\n; how far away riders wait, and how far they want to go (metres, straight line)\r\nPickupMin=150\r\nPickupMax=800\r\nDropoffMin=600\r\nDropoffMax=3000\r\n; job fails after this long out of the car\r\nOutOfCarSeconds=20\r\n; write job events to RydeMe.log in this folder\r\nLog=true\r\n\r\n[RydeMeat]\r\n; ----- RydeMeat (food delivery) -----\r\nContactName=RydeMeat\r\nContactIndex=41\r\nRequestKey=None\r\n; pay = BaseFare + PerKm x route km (restaurant to customer)\r\nBaseFare=10\r\nPerKm=8\r\n; how far away the restaurant is, and how far the customer is from it (metres, straight line)\r\nPickupMin=100\r\nPickupMax=2500\r\nDropoffMin=500\r\nDropoffMax=3500\r\n; job fails if you're this far from both your car and the current marker...\r\nAwayMetres=60\r\n; ...for this long\r\nAwaySeconds=20\r\n; a spot is skipped if no road is this close to it\r\nMaxCurbMetres=60\r\n\r\n[RydeMeTow]\r\n; ----- TowRyde Co. (tow truck: tow, repair, or repair that ends in a tow) -----\r\nContactName=TowRyde Co.\r\nContactIndex=42\r\nRequestKey=None\r\n; odds of each job type (relative weights)\r\nWeightTow=1\r\nWeightRepair=1\r\nWeightRepairThenTow=1\r\n; tow pay = TowBase + TowPerKm x route km; repair pays RepairPay; a failed repair adds InspectFee to the tow pay\r\nTowBase=25\r\nTowPerKm=12\r\nRepairPay=60\r\nInspectFee=30\r\n; how far away calls come from (metres, straight line)\r\nCallMin=200\r\nCallMax=1500\r\n; Button = press the context button at each marker; Stand = just stand there\r\nRepairMode=Button\r\n; game control id for the button (51 = INPUT_CONTEXT, the usual 'E' action)\r\nRepairControl=51\r\n; seconds of work at each marker\r\nRepairSeconds=3\r\nAwayMetres=60\r\nAwaySeconds=20\r\n\r\n[Headhunter]\r\n; ----- Madrazo Cleanup Service (a contract on one target who fights or flees) -----\r\nContactName=Madrazo Cleanup Service\r\nContactIndex=43\r\nRequestKey=None\r\n; paid when the target dies\r\nPay=1000\r\nTimeLimitSeconds=360\r\n; how far away the target is (metres, straight line)\r\nTargetMin=400\r\nTargetMax=1200\r\n; percent of targets that fight (the rest flee)\r\nFightChance=50\r\n; odds of each awareness type (relative weights)\r\n;   alerted: reacts as soon as they load in near you\r\n;   ready:   reacts when you come within ReadyMetres (or hurt them)\r\n;   unaware: reacts only when you come within UnawareMetres (or hurt them)\r\nWeightAlerted=2\r\nWeightReady=1\r\nWeightUnaware=1\r\nReadyMetres=30\r\nUnawareMetres=5\r\n");
 			}
-			string text = "settings";
+			Upgrade(text);
+			string text2 = "settings";
 			bool flag = false;
 			bool flag2 = false;
 			bool flag3 = false;
-			string[] array = File.ReadAllLines(path);
+			string[] array = File.ReadAllLines(text);
 			for (int i = 0; i < array.Length; i++)
 			{
-				string text2 = array[i].Trim();
-				if (text2.Length == 0 || text2[0] == ';')
+				string text3 = array[i].Trim();
+				if (text3.Length == 0 || text3[0] == ';')
 				{
 					continue;
 				}
-				if (text2[0] == '[')
+				if (text3[0] == '[')
 				{
-					text = text2.Trim('[', ']').Trim().ToLowerInvariant();
-					if (text == "rydemeat")
+					text2 = text3.Trim('[', ']').Trim().ToLowerInvariant();
+					if (text2 == "rydemeat")
 					{
 						flag = true;
 					}
-					if (text == "rydemetow")
+					if (text2 == "rydemetow")
 					{
 						flag2 = true;
 					}
-					if (text == "headhunter")
+					if (text2 == "headhunter")
 					{
 						flag3 = true;
 					}
 				}
 				else
 				{
-					int num = text2.IndexOf('=');
+					int num = text3.IndexOf('=');
 					if (num > 0)
 					{
-						values[text + "." + text2.Substring(0, num).Trim().ToLowerInvariant()] = text2.Substring(num + 1).Trim();
+						values[text2 + "." + text3.Substring(0, num).Trim().ToLowerInvariant()] = text3.Substring(num + 1).Trim();
 					}
 				}
 			}
 			if (!flag)
 			{
-				File.AppendAllText(path, "\r\n[RydeMeat]\r\n; ----- RydeMeat (food delivery) -----\r\nContactName=RydeMeat\r\nContactIndex=41\r\nRequestKey=None\r\n; pay = BaseFare + PerKm x route km (restaurant to customer)\r\nBaseFare=10\r\nPerKm=8\r\n; how far away the restaurant is, and how far the customer is from it (metres, straight line)\r\nPickupMin=100\r\nPickupMax=2500\r\nDropoffMin=500\r\nDropoffMax=3500\r\n; job fails if you're this far from both your car and the current marker...\r\nAwayMetres=60\r\n; ...for this long\r\nAwaySeconds=20\r\n; a spot is skipped if no road is this close to it\r\nMaxCurbMetres=60\r\n");
+				File.AppendAllText(text, "\r\n[RydeMeat]\r\n; ----- RydeMeat (food delivery) -----\r\nContactName=RydeMeat\r\nContactIndex=41\r\nRequestKey=None\r\n; pay = BaseFare + PerKm x route km (restaurant to customer)\r\nBaseFare=10\r\nPerKm=8\r\n; how far away the restaurant is, and how far the customer is from it (metres, straight line)\r\nPickupMin=100\r\nPickupMax=2500\r\nDropoffMin=500\r\nDropoffMax=3500\r\n; job fails if you're this far from both your car and the current marker...\r\nAwayMetres=60\r\n; ...for this long\r\nAwaySeconds=20\r\n; a spot is skipped if no road is this close to it\r\nMaxCurbMetres=60\r\n");
 			}
 			if (!flag2)
 			{
-				File.AppendAllText(path, "\r\n[RydeMeTow]\r\n; ----- RydeMeTow (tow truck: tow, repair, or repair that ends in a tow) -----\r\nContactName=RydeMeTow\r\nContactIndex=42\r\nRequestKey=None\r\n; odds of each job type (relative weights)\r\nWeightTow=1\r\nWeightRepair=1\r\nWeightRepairThenTow=1\r\n; tow pay = TowBase + TowPerKm x route km; repair pays RepairPay; a failed repair adds InspectFee to the tow pay\r\nTowBase=25\r\nTowPerKm=12\r\nRepairPay=60\r\nInspectFee=30\r\n; how far away calls come from (metres, straight line)\r\nCallMin=200\r\nCallMax=1500\r\n; Button = press the context button at each marker; Stand = just stand there\r\nRepairMode=Button\r\n; game control id for the button (51 = INPUT_CONTEXT, the usual 'E' action)\r\nRepairControl=51\r\n; seconds of work at each marker\r\nRepairSeconds=3\r\nAwayMetres=60\r\nAwaySeconds=20\r\n");
+				File.AppendAllText(text, "\r\n[RydeMeTow]\r\n; ----- TowRyde Co. (tow truck: tow, repair, or repair that ends in a tow) -----\r\nContactName=TowRyde Co.\r\nContactIndex=42\r\nRequestKey=None\r\n; odds of each job type (relative weights)\r\nWeightTow=1\r\nWeightRepair=1\r\nWeightRepairThenTow=1\r\n; tow pay = TowBase + TowPerKm x route km; repair pays RepairPay; a failed repair adds InspectFee to the tow pay\r\nTowBase=25\r\nTowPerKm=12\r\nRepairPay=60\r\nInspectFee=30\r\n; how far away calls come from (metres, straight line)\r\nCallMin=200\r\nCallMax=1500\r\n; Button = press the context button at each marker; Stand = just stand there\r\nRepairMode=Button\r\n; game control id for the button (51 = INPUT_CONTEXT, the usual 'E' action)\r\nRepairControl=51\r\n; seconds of work at each marker\r\nRepairSeconds=3\r\nAwayMetres=60\r\nAwaySeconds=20\r\n");
 			}
 			if (!flag3)
 			{
-				File.AppendAllText(path, "\r\n[Headhunter]\r\n; ----- Headhunter (a contract on one target who fights or flees) -----\r\nContactName=Headhunter\r\nContactIndex=43\r\nRequestKey=None\r\n; paid when the target dies\r\nPay=1000\r\nTimeLimitSeconds=360\r\n; how far away the target is (metres, straight line)\r\nTargetMin=400\r\nTargetMax=1200\r\n; percent of targets that fight (the rest flee)\r\nFightChance=50\r\n; percent of targets already alerted: they react as soon as they load in near you\r\nAlertedChance=50\r\n; unaware targets also react when you get this close\r\nNoticeMetres=20\r\n");
+				File.AppendAllText(text, "\r\n[Headhunter]\r\n; ----- Madrazo Cleanup Service (a contract on one target who fights or flees) -----\r\nContactName=Madrazo Cleanup Service\r\nContactIndex=43\r\nRequestKey=None\r\n; paid when the target dies\r\nPay=1000\r\nTimeLimitSeconds=360\r\n; how far away the target is (metres, straight line)\r\nTargetMin=400\r\nTargetMax=1200\r\n; percent of targets that fight (the rest flee)\r\nFightChance=50\r\n; odds of each awareness type (relative weights)\r\n;   alerted: reacts as soon as they load in near you\r\n;   ready:   reacts when you come within ReadyMetres (or hurt them)\r\n;   unaware: reacts only when you come within UnawareMetres (or hurt them)\r\nWeightAlerted=2\r\nWeightReady=1\r\nWeightUnaware=1\r\nReadyMetres=30\r\nUnawareMetres=5\r\n");
 			}
 		}
 		catch (Exception)
 		{
+		}
+	}
+
+	private static void Upgrade(string ini)
+	{
+		List<string> list = new List<string>(File.ReadAllLines(ini));
+		List<string> list2 = new List<string>();
+		string text = "settings";
+		bool flag = false;
+		foreach (string item in list)
+		{
+			string text2 = item.Trim();
+			if (text2.StartsWith("["))
+			{
+				text = text2.Trim('[', ']').Trim().ToLowerInvariant();
+			}
+			if (text == "rydemetow")
+			{
+				if (text2 == "ContactName=RydeMeTow")
+				{
+					list2.Add("ContactName=TowRyde Co.");
+					flag = true;
+					continue;
+				}
+				if (text2.StartsWith("; ----- RydeMeTow "))
+				{
+					list2.Add("; ----- TowRyde Co. (tow truck: tow, repair, or repair that ends in a tow) -----");
+					flag = true;
+					continue;
+				}
+			}
+			if (text == "headhunter")
+			{
+				if (text2 == "ContactName=Headhunter")
+				{
+					list2.Add("ContactName=Madrazo Cleanup Service");
+					flag = true;
+					continue;
+				}
+				if (text2.StartsWith("; ----- Headhunter "))
+				{
+					list2.Add("; ----- Madrazo Cleanup Service (a contract on one target who fights or flees) -----");
+					flag = true;
+					continue;
+				}
+				if (text2.StartsWith("; percent of targets already alerted") || text2.StartsWith("; unaware targets also react") || text2.StartsWith("NoticeMetres="))
+				{
+					flag = true;
+					continue;
+				}
+				if (text2.StartsWith("AlertedChance="))
+				{
+					list2.AddRange("; odds of each awareness type (relative weights)\r\n;   alerted: reacts as soon as they load in near you\r\n;   ready:   reacts when you come within ReadyMetres (or hurt them)\r\n;   unaware: reacts only when you come within UnawareMetres (or hurt them)\r\nWeightAlerted=2\r\nWeightReady=1\r\nWeightUnaware=1\r\nReadyMetres=30\r\nUnawareMetres=5\r\n".Split(new string[1] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries));
+					flag = true;
+					continue;
+				}
+			}
+			list2.Add(item);
+		}
+		if (flag)
+		{
+			File.WriteAllLines(ini, list2.ToArray());
 		}
 	}
 

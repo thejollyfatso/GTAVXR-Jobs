@@ -82,6 +82,8 @@ public class TowJob : Job
 
 	private bool truckFrozen;
 
+	private bool truckPlaced;
+
 	private int car;
 
 	private int owner;
@@ -120,7 +122,7 @@ public class TowJob : Job
 
 	public TowJob()
 	{
-		ContactName = JobSettings.Str("rydemetow", "ContactName", "RydeMeTow");
+		ContactName = JobSettings.Str("rydemetow", "ContactName", "TowRyde Co.");
 		ContactIndex = Math.Max(0, (int)JobSettings.Num("rydemetow", "ContactIndex", 42f));
 		RequestKey = JobSettings.Key("rydemetow", "RequestKey");
 		towBase = JobSettings.Num("rydemetow", "TowBase", 25f);
@@ -210,7 +212,7 @@ public class TowJob : Job
 		{
 			return "No tow trucks available right now. Try again in a bit.";
 		}
-		blip = Util.SetBlip(blip, Util.Pos(truck), "RydeMeTow truck", 3);
+		blip = Util.SetBlip(blip, Util.Pos(truck), ContactName + " truck", 3);
 		Enter(State.GetTruck);
 		Log("job: get the depot truck");
 		return "Your tow truck is at the depot. Get in it and we'll send you a job.";
@@ -235,6 +237,38 @@ public class TowJob : Job
 		Function.Call(Hash.SET_VEHICLE_DOORS_LOCKED, truck, 1);
 		Function.Call(Hash.FREEZE_ENTITY_POSITION, truck, true);
 		truckFrozen = true;
+		truckPlaced = PlaceTruckOnRoad();
+		return true;
+	}
+
+	private bool PlaceTruckOnRoad()
+	{
+		if (!Util.RoadNear(Depot, out var node, out var heading) || Util.Dist2(node, Depot) > 120f)
+		{
+			return false;
+		}
+		Vector3 vector = Vector3.Zero;
+		OutputArgument outputArgument = new OutputArgument();
+		if (Function.Call<bool>(Hash.GET_POSITION_BY_SIDE_OF_ROAD, node.X, node.Y, node.Z, -1, outputArgument))
+		{
+			Vector3 result = outputArgument.GetResult<Vector3>();
+			if (result != Vector3.Zero && Util.Dist2(result, node) < 12f)
+			{
+				vector = result;
+			}
+		}
+		if (vector == Vector3.Zero)
+		{
+			float num = heading * (float)Math.PI / 180f;
+			vector = node + new Vector3((float)Math.Cos(num), (float)Math.Sin(num), 0f) * 3.5f;
+		}
+		Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, truck, vector.X, vector.Y, vector.Z + 0.5f, false, false, false);
+		Function.Call(Hash.SET_ENTITY_HEADING, truck, heading);
+		if (blip != null)
+		{
+			blip.Position = vector;
+		}
+		Log("depot truck placed at " + Util.Fmt(vector) + " (" + (int)Util.Dist2(vector, Depot) + " m from the depot point)");
 		return true;
 	}
 
@@ -280,7 +314,7 @@ public class TowJob : Job
 		done[0] = (done[1] = false);
 		working = -1;
 		awaySince = -1;
-		blip = Util.SetBlip(blip, carSpot, "RydeMeTow call", 17);
+		blip = Util.SetBlip(blip, carSpot, ContactName + " call", 17);
 		Enter(State.ToCar);
 		string text = Util.StreetName(carSpot);
 		Log("job: " + kind.ToString() + " at " + Util.Fmt(carSpot) + " " + text);
@@ -370,7 +404,12 @@ public class TowJob : Job
 				Fail("Your tow truck is gone. Call again for another.", ownerWalks: false);
 				return;
 			}
-			if (truckFrozen && Util.Dist2(position, Util.Pos(truck)) < 120f && Function.Call<bool>(Hash.HAS_COLLISION_LOADED_AROUND_ENTITY, truck))
+			float num = Util.Dist2(position, Util.Pos(truck));
+			if (!truckPlaced && truckFrozen && num < 300f && (num > 150f || num < 120f || !Function.Call<bool>(Hash.IS_ENTITY_ON_SCREEN, truck)))
+			{
+				truckPlaced = PlaceTruckOnRoad();
+			}
+			if (truckFrozen && (truckPlaced || num < 60f) && num < 120f && Function.Call<bool>(Hash.HAS_COLLISION_LOADED_AROUND_ENTITY, truck))
 			{
 				Function.Call(Hash.FREEZE_ENTITY_POSITION, truck, false);
 				Function.Call(Hash.SET_VEHICLE_ON_GROUND_PROPERLY, truck, 5f);
@@ -396,17 +435,17 @@ public class TowJob : Job
 			Fail("The owner is gone. Job cancelled.", ownerWalks: false);
 			return;
 		}
-		int num = DrivenTowTruck();
-		if (num != 0)
+		int num2 = DrivenTowTruck();
+		if (num2 != 0)
 		{
-			truck = num;
+			truck = num2;
 		}
 		bool flag = Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, handle, false);
 		Vector3 b = Util.Pos(car);
-		float num2 = Util.Dist2(position, b);
+		float num3 = Util.Dist2(position, b);
 		if (!flag)
 		{
-			if (Math.Min((Util.Exists(truck) && !Util.Dead(truck)) ? Util.Dist2(position, Util.Pos(truck)) : float.MaxValue, num2) > awayM)
+			if (Math.Min((Util.Exists(truck) && !Util.Dead(truck)) ? Util.Dist2(position, Util.Pos(truck)) : float.MaxValue, num3) > awayM)
 			{
 				if (awaySince < 0)
 				{
@@ -427,11 +466,11 @@ public class TowJob : Job
 		{
 			awaySince = -1;
 		}
-		KeepWaiting(num2);
+		KeepWaiting(num3);
 		switch (state)
 		{
 		case State.ToCar:
-			if (num2 < 40f)
+			if (num3 < 40f)
 			{
 				Util.RemoveBlip(blip);
 				blip = null;
@@ -468,7 +507,7 @@ public class TowJob : Job
 			else if (Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, owner, truck, false))
 			{
 				dropIndex = Util.Rng.Next(Dropoffs.Length);
-				blip = Util.SetBlip(blip, Dropoffs[dropIndex], "RydeMeTow drop-off", 17);
+				blip = Util.SetBlip(blip, Dropoffs[dropIndex], ContactName + " drop-off", 17);
 				Enter(State.Routing);
 			}
 			else if (now - stateSince > 20000)
@@ -482,8 +521,8 @@ public class TowJob : Job
 			bool flag2 = Function.Call<bool>(Hash.GET_GPS_BLIP_ROUTE_FOUND);
 			if (flag2 || now - stateSince > 3000)
 			{
-				int num4 = (flag2 ? Function.Call<int>(Hash.GET_GPS_BLIP_ROUTE_LENGTH) : 0);
-				routeMeters = ((num4 > 0) ? ((float)num4) : (Util.Dist2(position, Dropoffs[dropIndex]) * 1.3f));
+				int num5 = (flag2 ? Function.Call<int>(Hash.GET_GPS_BLIP_ROUTE_LENGTH) : 0);
+				routeMeters = ((num5 > 0) ? ((float)num5) : (Util.Dist2(position, Dropoffs[dropIndex]) * 1.3f));
 				pay = (int)Math.Round(towBase + towPerKm * routeMeters / 1000f + ((kind == Kind.Combo) ? inspectFee : 0f));
 				Msg("Tow started", "Take it to " + DropoffNames[dropIndex] + ". " + (routeMeters / 1000f).ToString("0.0") + " km, pay $" + pay + ".");
 				Log("tow: to " + DropoffNames[dropIndex] + ", route " + (int)routeMeters + " m, pay $" + pay);
@@ -504,8 +543,8 @@ public class TowJob : Job
 				}
 				break;
 			}
-			float num3 = Function.Call<float>(Hash.GET_ENTITY_SPEED, truck);
-			if (num != 0 && Util.Dist2(position, Dropoffs[dropIndex]) < 25f && num3 < 1.5f)
+			float num4 = Function.Call<float>(Hash.GET_ENTITY_SPEED, truck);
+			if (num2 != 0 && Util.Dist2(position, Dropoffs[dropIndex]) < 25f && num4 < 1.5f)
 			{
 				Function.Call(Hash.DETACH_VEHICLE_FROM_TOW_TRUCK, truck, car);
 				Function.Call(Hash.TASK_LEAVE_VEHICLE, owner, truck, 0);

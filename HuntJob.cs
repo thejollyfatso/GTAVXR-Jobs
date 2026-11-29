@@ -5,6 +5,13 @@ using GTA.Native;
 
 public class HuntJob : Job
 {
+	private enum Aware
+	{
+		Alerted,
+		Ready,
+		Unaware
+	}
+
 	private const string S = "headhunter";
 
 	private readonly float pay;
@@ -13,13 +20,19 @@ public class HuntJob : Job
 
 	private readonly float targetMax;
 
-	private readonly float noticeM;
+	private readonly float readyM;
+
+	private readonly float unawareM;
 
 	private readonly int limitMs;
 
 	private readonly int fightChance;
 
-	private readonly int alertChance;
+	private readonly int wAlerted;
+
+	private readonly int wReady;
+
+	private readonly int wUnaware;
 
 	private static readonly int WEAPON_PISTOL = Util.Joaat("weapon_pistol");
 
@@ -43,9 +56,9 @@ public class HuntJob : Job
 
 	private bool reacted;
 
-	private bool fighter;
+	private Aware aware;
 
-	private bool alerted;
+	private bool fighter;
 
 	private int deadline;
 
@@ -57,15 +70,11 @@ public class HuntJob : Job
 
 	private bool warned1;
 
-	private bool sawShot;
-
-	private bool sawAim;
-
 	public override bool Active => active;
 
 	public HuntJob()
 	{
-		ContactName = JobSettings.Str("headhunter", "ContactName", "Headhunter");
+		ContactName = JobSettings.Str("headhunter", "ContactName", "Madrazo Cleanup Service");
 		ContactIndex = Math.Max(0, (int)JobSettings.Num("headhunter", "ContactIndex", 43f));
 		RequestKey = JobSettings.Key("headhunter", "RequestKey");
 		pay = JobSettings.Num("headhunter", "Pay", 1000f);
@@ -73,8 +82,11 @@ public class HuntJob : Job
 		targetMin = JobSettings.Num("headhunter", "TargetMin", 400f);
 		targetMax = Math.Max(targetMin + 100f, JobSettings.Num("headhunter", "TargetMax", 1200f));
 		fightChance = (int)JobSettings.Num("headhunter", "FightChance", 50f);
-		alertChance = (int)JobSettings.Num("headhunter", "AlertedChance", 50f);
-		noticeM = JobSettings.Num("headhunter", "NoticeMetres", 20f);
+		wAlerted = Math.Max(0, (int)JobSettings.Num("headhunter", "WeightAlerted", 2f));
+		wReady = Math.Max(0, (int)JobSettings.Num("headhunter", "WeightReady", 1f));
+		wUnaware = Math.Max(0, (int)JobSettings.Num("headhunter", "WeightUnaware", 1f));
+		readyM = JobSettings.Num("headhunter", "ReadyMetres", 30f);
+		unawareM = JobSettings.Num("headhunter", "UnawareMetres", 5f);
 	}
 
 	private void Msg(string subject, string text)
@@ -123,9 +135,8 @@ public class HuntJob : Job
 		frozen = true;
 		snapped = (reacted = false);
 		warned3 = (warned1 = false);
-		sawShot = (sawAim = false);
 		fighter = Util.Rng.Next(100) < fightChance;
-		alerted = Util.Rng.Next(100) < alertChance;
+		aware = RollAware();
 		deadline = Game.GameTime + limitMs;
 		startHealth = 0;
 		try
@@ -141,8 +152,27 @@ public class HuntJob : Job
 		}
 		active = true;
 		string text = Util.StreetName(spot);
-		Log("contract at " + Util.Fmt(spot) + " " + text + ", " + (fighter ? "fight" : "flee") + ", " + (alerted ? "alerted" : "unaware"));
+		Log("contract at " + Util.Fmt(spot) + " " + text + ", " + (fighter ? "fight" : "flee") + ", " + aware);
 		return "Target spotted" + ((text.Length > 0) ? (" on " + text) : "") + ". You have " + Clock(limitMs) + ".";
+	}
+
+	private Aware RollAware()
+	{
+		int num = wAlerted + wReady + wUnaware;
+		if (num <= 0)
+		{
+			return Aware.Alerted;
+		}
+		int num2 = Util.Rng.Next(num);
+		if (num2 >= wAlerted)
+		{
+			if (num2 >= wAlerted + wReady)
+			{
+				return Aware.Unaware;
+			}
+			return Aware.Ready;
+		}
+		return Aware.Alerted;
 	}
 
 	private static string Clock(int ms)
@@ -221,7 +251,7 @@ public class HuntJob : Job
 			{
 				frozen = false;
 				startHealth = Function.Call<int>(Hash.GET_ENTITY_HEALTH, target);
-				if (alerted)
+				if (aware == Aware.Alerted)
 				{
 					React(now, "alerted on approach");
 				}
@@ -234,24 +264,16 @@ public class HuntJob : Job
 		else if (!reacted)
 		{
 			bool num3 = Function.Call<int>(Hash.GET_ENTITY_HEALTH, target) < startHealth;
+			float num4 = ((aware == Aware.Ready) ? readyM : unawareM);
 			string text = null;
 			if (num3)
 			{
 				text = "hurt";
 			}
-			else if (sawAim)
+			else if (num2 < num4)
 			{
-				text = "aimed at";
+				text = "player within " + (int)num4 + " m";
 			}
-			else if (sawShot && num2 < 80f)
-			{
-				text = "shot nearby";
-			}
-			else if (num2 < noticeM)
-			{
-				text = "player close";
-			}
-			sawShot = (sawAim = false);
 			if (text != null)
 			{
 				React(now, text);
@@ -322,22 +344,9 @@ public class HuntJob : Job
 
 	public override void Frame()
 	{
-		if (!active)
+		if (active)
 		{
-			return;
-		}
-		DrawTimer(deadline - Game.GameTime);
-		if (target != 0 && !reacted && !frozen)
-		{
-			int handle = Game.Player.Character.Handle;
-			if (Function.Call<bool>(Hash.IS_PED_SHOOTING, handle))
-			{
-				sawShot = true;
-			}
-			if (Function.Call<bool>(Hash.IS_PLAYER_FREE_AIMING_AT_ENTITY, Game.Player.Handle, target))
-			{
-				sawAim = true;
-			}
+			DrawTimer(deadline - Game.GameTime);
 		}
 	}
 
