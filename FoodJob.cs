@@ -389,6 +389,14 @@ public class FoodJob : Job
 			jobVeh = num;
 		}
 		bool flag = Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, handle, false);
+		if (Util.Exists(bag) && Function.Call<bool>(Hash.IS_ENTITY_ATTACHED_TO_ENTITY, bag, handle))
+		{
+			bool flag2 = Function.Call<bool>(Hash.IS_ENTITY_VISIBLE, bag);
+			if (flag == flag2)
+			{
+				Function.Call(Hash.SET_ENTITY_VISIBLE, bag, !flag, false);
+			}
+		}
 		Spot spot = ((state == State.ToRestaurant) ? shop : cust);
 		Vector3 b = (spot.DoorReady ? spot.Door : spot.Curb);
 		if (!flag)
@@ -437,10 +445,10 @@ public class FoodJob : Job
 			break;
 		case State.Routing:
 		{
-			bool flag3 = Function.Call<bool>(Hash.GET_GPS_BLIP_ROUTE_FOUND);
-			if (flag3 || now - stateSince > 3000)
+			bool flag4 = Function.Call<bool>(Hash.GET_GPS_BLIP_ROUTE_FOUND);
+			if (flag4 || now - stateSince > 3000)
 			{
-				int num2 = (flag3 ? Function.Call<int>(Hash.GET_GPS_BLIP_ROUTE_LENGTH) : 0);
+				int num2 = (flag4 ? Function.Call<int>(Hash.GET_GPS_BLIP_ROUTE_LENGTH) : 0);
 				routeMeters = ((num2 > 0) ? ((float)num2) : (Util.Dist2(position, cust.P) * 1.3f));
 				pay = (int)Math.Round(baseFare + perKm * routeMeters / 1000f);
 				estimateMs = (int)(routeMeters / 12f * 1000f);
@@ -449,7 +457,7 @@ public class FoodJob : Job
 				wasColliding = false;
 				string text = Util.StreetName(cust.Curb);
 				Msg("Order picked up", "Deliver to " + Describe(cust) + ((text.Length > 0) ? (" on " + text) : "") + ". " + (routeMeters / 1000f).ToString("0.0") + " km, pay $" + pay + ".");
-				Log("deliver: " + cust.Cat + " " + text + ", route " + (int)routeMeters + " m" + (flag3 ? "" : " (estimated)") + ", pay $" + pay);
+				Log("deliver: " + cust.Cat + " " + text + ", route " + (int)routeMeters + " m" + (flag4 ? "" : " (estimated)") + ", pay $" + pay);
 				Enter(State.ToCustomer);
 			}
 			break;
@@ -457,12 +465,12 @@ public class FoodJob : Job
 		case State.ToCustomer:
 			if (flag && Util.Exists(jobVeh))
 			{
-				bool flag2 = Function.Call<bool>(Hash.HAS_ENTITY_COLLIDED_WITH_ANYTHING, jobVeh);
-				if (flag2 && !wasColliding)
+				bool flag3 = Function.Call<bool>(Hash.HAS_ENTITY_COLLIDED_WITH_ANYTHING, jobVeh);
+				if (flag3 && !wasColliding)
 				{
 					collisions++;
 				}
-				wasColliding = flag2;
+				wasColliding = flag3;
 			}
 			KeepCustomerWaiting(position);
 			if (custPlaced && !flag)
@@ -674,6 +682,7 @@ public class FoodJob : Job
 		if (num >= 1400 && Util.Exists(bag) && Function.Call<bool>(Hash.IS_ENTITY_ATTACHED_TO_ENTITY, bag, player))
 		{
 			Function.Call(Hash.DETACH_ENTITY, bag, true, true);
+			Function.Call(Hash.SET_ENTITY_VISIBLE, bag, true, false);
 			AttachToHand(bag, customer);
 		}
 		if (num >= 2600)
