@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Windows.Forms;
 
 public abstract class Job
@@ -23,4 +24,12 @@ public abstract class Job
 	}
 
 	public abstract void Abort();
+
+	public virtual void Extras(List<PuzzleContact> list)
+	{
+	}
+
+	public virtual void CallExtra(int id)
+	{
+	}
 }

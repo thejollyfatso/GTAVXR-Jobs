@@ -7,7 +7,15 @@ using GTA.UI;
 
 public class RydeMeJobs : Script
 {
+	public const string Version = "v4";
+
+	public const int ExtraBase = 44;
+
 	private readonly List<Job> jobs = new List<Job>();
+
+	private readonly List<PuzzleContact> extras = new List<PuzzleContact>();
+
+	private Job extrasOwner;
 
 	private int nextJobTick;
 
@@ -37,6 +45,10 @@ public class RydeMeJobs : Script
 
 	private Job calling;
 
+	private string callName = "";
+
+	private int callingExtra = -1;
+
 	public RydeMeJobs()
 	{
 		base.Interval = 0;
@@ -53,7 +65,7 @@ public class RydeMeJobs : Script
 		{
 			text = text + ((i > 0) ? ", " : "") + "'" + jobs[i].ContactName + "' at " + jobs[i].ContactIndex;
 		}
-		Util.Log("loaded, contacts " + text);
+		Util.Log("loaded v4, contacts " + text);
 	}
 
 	private Job ActiveJob()
@@ -202,13 +214,25 @@ public class RydeMeJobs : Script
 		{
 			answerAt = -1;
 			StopDial();
-			DisplayCallUI(callScaleform, calling.ContactName, "CELL_219");
-			string text = RequestFrom(calling);
-			if (text != null)
+			DisplayCallUI(callScaleform, callName, "CELL_219");
+			if (callingExtra >= 0)
 			{
-				Util.Msg(calling.ContactName, calling.Active ? "Job accepted" : "Request", text);
+				if (calling.Active)
+				{
+					calling.CallExtra(callingExtra);
+				}
+				callingExtra = -1;
+				closeAt = gameTime + 700;
 			}
-			closeAt = gameTime + 1500;
+			else
+			{
+				string text = RequestFrom(calling);
+				if (text != null)
+				{
+					Util.Msg(calling.ContactName, calling.Active ? "Job accepted" : "Request", text);
+				}
+				closeAt = gameTime + 1500;
+			}
 		}
 		if (closeAt >= 0 && gameTime >= closeAt)
 		{
@@ -231,7 +255,17 @@ public class RydeMeJobs : Script
 		{
 			for (int i = 0; i < jobs.Count; i++)
 			{
-				DrawContact(num, jobs[i]);
+				DrawContact(num, jobs[i].ContactIndex, jobs[i].ContactName);
+			}
+			extras.Clear();
+			extrasOwner = ActiveJob();
+			if (extrasOwner != null)
+			{
+				extrasOwner.Extras(extras);
+			}
+			for (int j = 0; j < extras.Count; j++)
+			{
+				DrawContact(num, 44 + j, extras[j].Name);
 			}
 			bool flag = Function.Call<bool>(Hash.IS_DISABLED_CONTROL_PRESSED, 0, 176);
 			if (flag && !selectWasDown && selectQuery < 0 && answerAt < 0)
@@ -247,24 +281,31 @@ public class RydeMeJobs : Script
 		}
 		int num2 = Function.Call<int>(Hash.GET_SCALEFORM_MOVIE_METHOD_RETURN_VALUE_INT, selectQuery);
 		selectQuery = -1;
-		for (int j = 0; j < jobs.Count; j++)
+		bool flag2 = false;
+		for (int k = 0; k < jobs.Count; k++)
 		{
-			if (num2 == jobs[j].ContactIndex)
+			if (num2 == jobs[k].ContactIndex)
 			{
-				StartCall(num, jobs[j]);
+				StartCall(num, jobs[k], -1, jobs[k].ContactName);
+				flag2 = true;
 				break;
 			}
 		}
+		int num3 = num2 - 44;
+		if (!flag2 && extrasOwner != null && num3 >= 0 && num3 < extras.Count)
+		{
+			StartCall(num, extrasOwner, extras[num3].Id, extras[num3].Name);
+		}
 	}
 
-	private static void DrawContact(int h, Job job)
+	private static void DrawContact(int h, int slot, string name)
 	{
 		Function.Call(Hash.BEGIN_SCALEFORM_MOVIE_METHOD, h, "SET_DATA_SLOT");
 		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 2);
-		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, job.ContactIndex);
+		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, slot);
 		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 0);
 		Function.Call(Hash.BEGIN_TEXT_COMMAND_SCALEFORM_STRING, "STRING");
-		Function.Call(Hash.ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME, job.ContactName);
+		Function.Call(Hash.ADD_TEXT_COMPONENT_SUBSTRING_PLAYER_NAME, name);
 		Function.Call(Hash.END_TEXT_COMMAND_SCALEFORM_STRING);
 		Function.Call(Hash.BEGIN_TEXT_COMMAND_SCALEFORM_STRING, "CELL_999");
 		Function.Call(Hash.END_TEXT_COMMAND_SCALEFORM_STRING);
@@ -274,18 +315,20 @@ public class RydeMeJobs : Script
 		Function.Call(Hash.END_SCALEFORM_MOVIE_METHOD);
 	}
 
-	private void StartCall(int h, Job job)
+	private void StartCall(int h, Job job, int extraId, string name)
 	{
 		Function.Call(Hash.TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME, "appcontacts");
 		Function.Call(Hash.TASK_USE_MOBILE_PHONE, Game.Player.Character.Handle, true);
 		callScaleform = h;
 		calling = job;
-		DisplayCallUI(h, job.ContactName, "CELL_211");
+		callingExtra = extraId;
+		callName = name;
+		DisplayCallUI(h, name, "CELL_211");
 		dialSound = Function.Call<int>(Hash.GET_SOUND_ID);
 		Function.Call(Hash.PLAY_SOUND_FRONTEND, dialSound, "Dial_and_Remote_Ring", "Phone_SoundSet_Default", true);
-		answerAt = Game.GameTime + 2500;
+		answerAt = Game.GameTime + ((extraId >= 0) ? 1000 : 2500);
 		hideNoteAt = Game.GameTime + 50;
-		Util.Log("contact called: " + job.ContactName);
+		Util.Log("contact called: " + name);
 	}
 
 	private void StopDial()

@@ -1,10 +1,19 @@
 using System;
+using System.Collections.Generic;
 using GTA;
 using GTA.Math;
 using GTA.Native;
 
 public class TowJob : Job
 {
+	private enum Side
+	{
+		Gauges,
+		Tuning,
+		Diagnosis,
+		Clear
+	}
+
 	private enum Kind
 	{
 		Tow,
@@ -31,10 +40,6 @@ public class TowJob : Job
 
 	private readonly float towPerKm;
 
-	private readonly float repairPay;
-
-	private readonly float inspectFee;
-
 	private readonly float callMin;
 
 	private readonly float callMax;
@@ -49,7 +54,23 @@ public class TowJob : Job
 
 	private readonly int weightRepair;
 
-	private readonly int weightCombo;
+	private readonly int[] sideWeights = new int[4];
+
+	private readonly int tuningTries;
+
+	private readonly int diagFee;
+
+	private readonly int repairPayMin;
+
+	private readonly int repairPayMax;
+
+	private int repairJobPay;
+
+	private readonly Side[] sides = new Side[2];
+
+	private RepairPuzzle puzzle;
+
+	private int puzzleSide = -1;
 
 	private readonly bool useButton;
 
@@ -110,6 +131,8 @@ public class TowJob : Job
 
 	private int workStart;
 
+	private static readonly string[] SideNames = new string[2] { "Front", "Back" };
+
 	private string helpText;
 
 	private int pendingOwner;
@@ -127,8 +150,8 @@ public class TowJob : Job
 		RequestKey = JobSettings.Key("rydemetow", "RequestKey");
 		towBase = JobSettings.Num("rydemetow", "TowBase", 25f);
 		towPerKm = JobSettings.Num("rydemetow", "TowPerKm", 12f);
-		repairPay = JobSettings.Num("rydemetow", "RepairPay", 60f);
-		inspectFee = JobSettings.Num("rydemetow", "InspectFee", 30f);
+		repairPayMin = (int)JobSettings.Num("rydemetow", "RepairPayMin", 150f);
+		repairPayMax = Math.Max(repairPayMin, (int)JobSettings.Num("rydemetow", "RepairPayMax", 250f));
 		callMin = JobSettings.Num("rydemetow", "CallMin", 200f);
 		callMax = Math.Max(callMin + 100f, JobSettings.Num("rydemetow", "CallMax", 1500f));
 		awayM = JobSettings.Num("rydemetow", "AwayMetres", 60f);
@@ -136,7 +159,12 @@ public class TowJob : Job
 		repairMs = (int)(JobSettings.Num("rydemetow", "RepairSeconds", 3f) * 1000f);
 		weightTow = Math.Max(0, (int)JobSettings.Num("rydemetow", "WeightTow", 1f));
 		weightRepair = Math.Max(0, (int)JobSettings.Num("rydemetow", "WeightRepair", 1f));
-		weightCombo = Math.Max(0, (int)JobSettings.Num("rydemetow", "WeightRepairThenTow", 1f));
+		sideWeights[0] = Math.Max(0, (int)JobSettings.Num("rydemetow", "WeightGauges", 1f));
+		sideWeights[1] = Math.Max(0, (int)JobSettings.Num("rydemetow", "WeightTuning", 1f));
+		sideWeights[2] = Math.Max(0, (int)JobSettings.Num("rydemetow", "WeightDiagnosis", 1f));
+		sideWeights[3] = Math.Max(0, (int)JobSettings.Num("rydemetow", "WeightAllClear", 1f));
+		tuningTries = (int)JobSettings.Num("rydemetow", "TuningTries", 5f);
+		diagFee = (int)JobSettings.Num("rydemetow", "DiagnosticsFee", 15f);
 		useButton = JobSettings.Str("rydemetow", "RepairMode", "Button").ToLowerInvariant() != "stand";
 		button = (int)JobSettings.Num("rydemetow", "RepairControl", 51f);
 	}
@@ -293,16 +321,15 @@ public class TowJob : Job
 
 	private string StartJob()
 	{
-		int num = weightTow + weightRepair + weightCombo;
-		if (num <= 0)
+		int num = weightTow + weightRepair;
+		kind = ((num > 0 && Util.Rng.Next(num) >= weightTow) ? Kind.Repair : Kind.Tow);
+		if (kind == Kind.Repair && !RollSides())
 		{
 			kind = Kind.Tow;
 		}
-		else
-		{
-			int num2 = Util.Rng.Next(num);
-			kind = ((num2 >= weightTow) ? ((num2 < weightTow + weightRepair) ? Kind.Repair : Kind.Combo) : Kind.Tow);
-		}
+		repairJobPay = repairPayMin + Util.Rng.Next(repairPayMax - repairPayMin + 1);
+		puzzle = null;
+		puzzleSide = -1;
 		if (!Util.FindRoadSpot(Game.Player.Character.Position, callMin, callMax, out var node, out var heading))
 		{
 			return "No calls nearby right now. Try again in a bit.";
@@ -317,7 +344,7 @@ public class TowJob : Job
 		blip = Util.SetBlip(blip, carSpot, ContactName + " call", 17);
 		Enter(State.ToCar);
 		string text = Util.StreetName(carSpot);
-		Log("job: " + kind.ToString() + " at " + Util.Fmt(carSpot) + " " + text);
+		Log("job: " + kind.ToString() + ((kind == Kind.Repair) ? (" (front " + sides[0].ToString() + ", back " + sides[1].ToString() + ", pay $" + repairJobPay + ")") : "") + " at " + Util.Fmt(carSpot) + " " + text);
 		return ((kind == Kind.Tow) ? "Broken-down car needs a tow" : "Broken-down car needs a mechanic") + ((text.Length > 0) ? (" on " + text) : "") + ". Follow the GPS.";
 	}
 
@@ -370,6 +397,40 @@ public class TowJob : Job
 		}
 		ownerFrozen = true;
 		return true;
+	}
+
+	private bool RollSides()
+	{
+		if (sideWeights[0] + sideWeights[1] + sideWeights[2] <= 0)
+		{
+			return false;
+		}
+		for (int i = 0; i < 50; i++)
+		{
+			sides[0] = RollSide();
+			sides[1] = RollSide();
+			if (sides[0] != Side.Clear || sides[1] != Side.Clear)
+			{
+				return true;
+			}
+		}
+		sides[Util.Rng.Next(2)] = Side.Diagnosis;
+		return true;
+	}
+
+	private Side RollSide()
+	{
+		int val = sideWeights[0] + sideWeights[1] + sideWeights[2] + sideWeights[3];
+		int num = Util.Rng.Next(Math.Max(1, val));
+		for (int i = 0; i < 4; i++)
+		{
+			if (num < sideWeights[i])
+			{
+				return (Side)i;
+			}
+			num -= sideWeights[i];
+		}
+		return Side.Clear;
 	}
 
 	public override void Update(int now)
@@ -523,7 +584,7 @@ public class TowJob : Job
 			{
 				int num5 = (flag2 ? Function.Call<int>(Hash.GET_GPS_BLIP_ROUTE_LENGTH) : 0);
 				routeMeters = ((num5 > 0) ? ((float)num5) : (Util.Dist2(position, Dropoffs[dropIndex]) * 1.3f));
-				pay = (int)Math.Round(towBase + towPerKm * routeMeters / 1000f + ((kind == Kind.Combo) ? inspectFee : 0f));
+				pay = ((kind == Kind.Combo) ? repairJobPay : ((int)Math.Round(towBase + towPerKm * routeMeters / 1000f)));
 				Msg("Tow started", "Take it to " + DropoffNames[dropIndex] + ". " + (routeMeters / 1000f).ToString("0.0") + " km, pay $" + pay + ".");
 				Log("tow: to " + DropoffNames[dropIndex] + ", route " + (int)routeMeters + " m, pay $" + pay);
 				Enter(State.Towing);
@@ -593,67 +654,166 @@ public class TowJob : Job
 	private void StepRepair(int now, int me, Vector3 myPos, bool inVeh)
 	{
 		helpText = null;
+		if (puzzle != null)
+		{
+			if (!puzzle.Over)
+			{
+				if (!inVeh)
+				{
+					HelpNearMarkers(myPos);
+				}
+				return;
+			}
+			Log("puzzle " + SideNames[puzzleSide] + " " + puzzle.Kind + (puzzle.Solved ? " solved" : " failed"));
+			if (!puzzle.Solved)
+			{
+				puzzle = null;
+				puzzleSide = -1;
+				kind = Kind.Combo;
+				Msg("Can't fix it here", "It needs a shop. Hook it up to your truck.");
+				Function.Call(Hash.SET_VEHICLE_DOOR_SHUT, car, 4, false);
+				Enter(State.Hooking);
+				return;
+			}
+			done[puzzleSide] = true;
+			puzzle = null;
+			puzzleSide = -1;
+			if (!done[0] || !done[1])
+			{
+				Msg(done[0] ? "Front done" : "Back done", done[0] ? "Now check the back." : "Now check the front.");
+			}
+		}
 		if (inVeh)
 		{
 			working = -1;
-			return;
 		}
-		for (int i = 0; i < 2; i++)
+		else
 		{
-			if (done[i])
+			for (int i = 0; i < 2; i++)
 			{
-				continue;
-			}
-			Vector3 b = MarkerPos(i);
-			bool flag = Util.Dist2(myPos, b) < 1.2f && Math.Abs(myPos.Z - b.Z) < 2.5f;
-			if (working == i)
-			{
-				if (!flag)
+				if (done[i])
 				{
-					working = -1;
-					Help("Stay at the car to finish.");
+					continue;
 				}
-				else if (now - workStart >= repairMs)
+				Vector3 b = MarkerPos(i);
+				bool flag = Util.Dist2(myPos, b) < 1.2f && Math.Abs(myPos.Z - b.Z) < 2.5f;
+				if (working == i)
 				{
-					done[i] = true;
-					working = -1;
-					Msg((i == 0) ? "Front checked" : "Back checked", (done[0] && done[1]) ? "" : (done[0] ? "Now check the back." : "Now check the front."));
+					if (!flag)
+					{
+						working = -1;
+						Help("Stay at the car to finish.");
+					}
+					else if (now - workStart >= repairMs)
+					{
+						working = -1;
+						Inspect(i);
+						if (puzzle != null)
+						{
+							return;
+						}
+					}
+					else
+					{
+						Help("Working... " + (int)Math.Ceiling((double)(repairMs - (now - workStart)) / 1000.0) + "s");
+					}
 				}
-				else
+				else if (flag && working < 0)
 				{
-					Help("Working... " + (int)Math.Ceiling((double)(repairMs - (now - workStart)) / 1000.0) + "s");
-				}
-			}
-			else if (flag && working < 0)
-			{
-				if (!useButton)
-				{
-					working = i;
-					workStart = now;
-				}
-				else
-				{
-					Help("Press ~INPUT_CONTEXT~ to work on the " + ((i == 0) ? "front" : "back") + ".");
+					if (!useButton)
+					{
+						working = i;
+						workStart = now;
+					}
+					else
+					{
+						Help("Press ~INPUT_CONTEXT~ to work on the " + ((i == 0) ? "front" : "back") + ".");
+					}
 				}
 			}
 		}
 		if (done[0] && done[1])
 		{
 			helpText = null;
-			if (kind == Kind.Repair)
+			FinishRepair();
+		}
+	}
+
+	private void Inspect(int i)
+	{
+		Side side = sides[i];
+		if (side == Side.Clear)
+		{
+			done[i] = true;
+			Msg(SideNames[i] + "'s fine", (done[0] && done[1]) ? "" : (done[0] ? "Now check the back." : "Now check the front."));
+			Log("inspect " + SideNames[i] + ": all clear");
+			return;
+		}
+		Random rng = Util.Rng;
+		switch (side)
+		{
+		case Side.Gauges:
+			puzzle = new GaugePuzzle(SideNames[i], rng);
+			break;
+		case Side.Tuning:
+			puzzle = new TuningPuzzle(SideNames[i], rng, tuningTries);
+			break;
+		default:
+			puzzle = new DiagnosisPuzzle(SideNames[i], rng, diagFee);
+			break;
+		}
+		puzzleSide = i;
+		puzzle.Send = delegate(string subject, string text)
+		{
+			Msg(subject, text);
+		};
+		puzzle.TryPay = delegate(int amount)
+		{
+			if (Game.Player.Money < amount)
 			{
-				FinishRepair();
-				return;
+				return false;
 			}
-			Msg("Can't fix it here", "It needs a shop. Hook it up to your truck.");
-			Function.Call(Hash.SET_VEHICLE_DOOR_SHUT, car, 4, false);
-			Enter(State.Hooking);
+			Game.Player.Money -= amount;
+			return true;
+		};
+		Log("inspect " + SideNames[i] + ": " + puzzle.Kind + ", answer " + puzzle.Answer);
+		puzzle.Begin();
+	}
+
+	private void HelpNearMarkers(Vector3 myPos)
+	{
+		for (int i = 0; i < 2; i++)
+		{
+			if (!done[i] && i != puzzleSide)
+			{
+				Vector3 b = MarkerPos(i);
+				if (Util.Dist2(myPos, b) < 1.2f && Math.Abs(myPos.Z - b.Z) < 2.5f)
+				{
+					Help("Finish the " + SideNames[puzzleSide].ToLowerInvariant() + " first (use your phone).");
+				}
+			}
+		}
+	}
+
+	public override void Extras(List<PuzzleContact> list)
+	{
+		if (state == State.Repairing && puzzle != null && !puzzle.Over)
+		{
+			puzzle.Contacts(list);
+		}
+	}
+
+	public override void CallExtra(int id)
+	{
+		if (state == State.Repairing && puzzle != null && !puzzle.Over)
+		{
+			puzzle.Call(id);
 		}
 	}
 
 	private void TryStart(int now, Vector3 myPos)
 	{
-		if (state != State.Repairing || !useButton || working >= 0 || (!Function.Call<bool>(Hash.IS_CONTROL_JUST_PRESSED, 0, button) && !Function.Call<bool>(Hash.IS_DISABLED_CONTROL_JUST_PRESSED, 0, button)))
+		if (state != State.Repairing || !useButton || working >= 0 || puzzle != null || (!Function.Call<bool>(Hash.IS_CONTROL_JUST_PRESSED, 0, button) && !Function.Call<bool>(Hash.IS_DISABLED_CONTROL_JUST_PRESSED, 0, button)))
 		{
 			return;
 		}
@@ -683,7 +843,7 @@ public class TowJob : Job
 		Function.Call(Hash.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, owner, false);
 		Function.Call(Hash.CLEAR_PED_TASKS, owner);
 		Function.Call(Hash.TASK_ENTER_VEHICLE, owner, car, 15000, -1, 1f, 1, 0);
-		Complete((int)Math.Round(repairPay), "Car fixed");
+		Complete(repairJobPay, "Car fixed");
 	}
 
 	private void Help(string text)
@@ -716,7 +876,7 @@ public class TowJob : Job
 		}
 		for (int i = 0; i < 2; i++)
 		{
-			if (!done[i])
+			if (!done[i] && i != puzzleSide)
 			{
 				Vector3 vector = MarkerPos(i);
 				Function.Call(Hash.DRAW_MARKER, 1, vector.X, vector.Y, vector.Z - 1f, 0f, 0f, 0f, 0f, 0f, 0f, 1f, 1f, 0.6f, 255, 200, 0, 120, false, false, 2, false, 0, 0, false);
@@ -812,6 +972,8 @@ public class TowJob : Job
 		blip = null;
 		car = (owner = 0);
 		carFrozen = (ownerFrozen = false);
+		puzzle = null;
+		puzzleSide = -1;
 		working = -1;
 		awaySince = -1;
 		state = State.Idle;
