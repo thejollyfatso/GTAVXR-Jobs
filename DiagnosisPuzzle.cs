@@ -77,33 +77,48 @@ public class DiagnosisPuzzle : RepairPuzzle
 			}
 			bool flag = false;
 			string[] symptoms = fault.Symptoms;
-			foreach (string value in symptoms)
+			foreach (string text in symptoms)
 			{
-				if (Array.IndexOf(Real.Symptoms, value) >= 0)
+				string[] symptoms2 = Real.Symptoms;
+				foreach (string text2 in symptoms2)
 				{
-					flag = true;
+					if (text == text2)
+					{
+						flag = true;
+					}
 				}
 			}
 			(flag ? list : list2).Add(fault);
 		}
-		Shuffle(list);
-		Shuffle(list2);
+		ShuffleFaults(list);
+		ShuffleFaults(list2);
 		list.AddRange(list2);
 		Parts.Add(Real.Part);
-		for (int l = 0; l < 3 && l < list.Count; l++)
+		for (int m = 0; m < 3 && m < list.Count; m++)
 		{
-			Parts.Add(list[l].Part);
+			Parts.Add(list[m].Part);
 		}
-		Shuffle(Parts);
+		ShuffleParts(Parts);
 		Answer = Real.Part;
 	}
 
-	private void Shuffle<T>(List<T> list)
+	private void ShuffleFaults(List<Fault> list)
 	{
 		for (int num = list.Count - 1; num > 0; num--)
 		{
 			int index = Rng.Next(num + 1);
-			T value = list[num];
+			Fault value = list[num];
+			list[num] = list[index];
+			list[index] = value;
+		}
+	}
+
+	private void ShuffleParts(List<string> list)
+	{
+		for (int num = list.Count - 1; num > 0; num--)
+		{
+			int index = Rng.Next(num + 1);
+			string value = list[num];
 			list[num] = list[index];
 			list[index] = value;
 		}

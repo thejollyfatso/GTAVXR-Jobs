@@ -109,7 +109,7 @@ public class GaugePuzzle : RepairPuzzle
 			{
 				if (!used[i])
 				{
-					list.Add(new PuzzleContact(i, "Gauge " + (i + 1) + ": " + G[i]));
+					list.Add(new PuzzleContact(i, "Gauge " + G[i]));
 				}
 			}
 		}
@@ -156,14 +156,12 @@ public class GaugePuzzle : RepairPuzzle
 			value = Frac.Apply(value, op1, Frac.Of(G[id]));
 			phase = 3;
 			int num = 3 - first - second;
-			string[] obj2 = new string[7] { "Reading ", null, null, null, null, null, null };
+			string[] obj2 = new string[5] { "Reading ", null, null, null, null };
 			Frac frac = value;
 			obj2[1] = frac.ToString();
 			obj2[2] = ". Last adjustment, by gauge ";
-			obj2[3] = (num + 1).ToString();
-			obj2[4] = " (";
-			obj2[5] = G[num].ToString();
-			obj2[6] = ").";
+			obj2[3] = G[num].ToString();
+			obj2[4] = ".";
 			Msg("gauges", string.Concat(obj2));
 		}
 		else if (phase == 3 && id >= 10 && id < 14)
