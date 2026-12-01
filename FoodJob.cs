@@ -129,7 +129,7 @@ public class FoodJob : Job
 
 	private void LoadLocations()
 	{
-		string path = Path.Combine(JobSettings.Dir ?? string.Empty, "RydeMeat_locations.txt");
+		string path = Path.Combine(JobSettings.Dir ?? "", "RydeMeat_locations.txt");
 		string[] array;
 		try
 		{
@@ -154,18 +154,19 @@ public class FoodJob : Job
 			string[] array2 = text.Split(',');
 			if (array2.Length >= 5 && float.TryParse(array2[2].Trim(), NumberStyles.Float, invariantCulture, out var result) && float.TryParse(array2[3].Trim(), NumberStyles.Float, invariantCulture, out var result2) && float.TryParse(array2[4].Trim(), NumberStyles.Float, invariantCulture, out var result3))
 			{
-				Spot spot = new Spot();
-				spot.Cat = array2[0].Trim().ToLowerInvariant();
-				spot.Name = array2[1].Trim();
-				spot.P = new Vector3(result, result2, result3);
-				Spot spot2 = spot;
-				if (spot2.Cat == "restaurant")
+				Spot spot = new Spot
 				{
-					restaurants.Add(spot2);
+					Cat = array2[0].Trim().ToLowerInvariant(),
+					Name = array2[1].Trim(),
+					P = new Vector3(result, result2, result3)
+				};
+				if (spot.Cat == "restaurant")
+				{
+					restaurants.Add(spot);
 				}
-				else if (spot2.Cat == "house" || spot2.Cat == "apartment" || spot2.Cat == "office" || spot2.Cat == "hotel" || spot2.Cat == "hospital")
+				else if (spot.Cat == "house" || spot.Cat == "apartment" || spot.Cat == "office" || spot.Cat == "hotel" || spot.Cat == "hospital")
 				{
-					dropoffs.Add(spot2);
+					dropoffs.Add(spot);
 				}
 			}
 		}
@@ -175,7 +176,7 @@ public class FoodJob : Job
 	private bool Prepare(Spot s)
 	{
 		s.DoorReady = false;
-		if (!Util.RoadNear(s.P, (!(s.Cat == "house")) ? 0f : 3f, out var node, out var heading))
+		if (!Util.RoadNear(s.P, (s.Cat == "house") ? 3f : 0f, out var node, out var heading))
 		{
 			Log("skip " + s.Cat + " " + Util.Fmt(s.P) + ": no road found");
 			return false;
@@ -211,7 +212,7 @@ public class FoodJob : Job
 			vector2 = s.Curb + vector * Math.Max(3f, Math.Min(10f, num * 0.5f));
 		}
 		OutputArgument outputArgument = new OutputArgument();
-		float num2 = ((!(s.Cat == "house")) ? (s.Curb.Z + 4f) : (s.P.Z + 3f));
+		float num2 = ((s.Cat == "house") ? (s.P.Z + 3f) : (s.Curb.Z + 4f));
 		if (!Function.Call<bool>(Hash.GET_GROUND_Z_FOR_3D_COORD, vector2.X, vector2.Y, num2, outputArgument, false))
 		{
 			return false;
@@ -279,15 +280,25 @@ public class FoodJob : Job
 
 	private static string Describe(Spot s)
 	{
-		return s.Cat switch
+		switch (s.Cat)
 		{
-			"house" => "a house", 
-			"apartment" => (!s.Name.StartsWith("Apartment")) ? s.Name : "an apartment building", 
-			"office" => "an office", 
-			"hotel" => s.Name, 
-			"hospital" => s.Name, 
-			_ => s.Name, 
-		};
+		case "house":
+			return "a house";
+		case "apartment":
+			if (!s.Name.StartsWith("Apartment"))
+			{
+				return s.Name;
+			}
+			return "an apartment building";
+		case "office":
+			return "an office";
+		case "hotel":
+			return s.Name;
+		case "hospital":
+			return s.Name;
+		default:
+			return s.Name;
+		}
 	}
 
 	public override string Request()
@@ -339,7 +350,7 @@ public class FoodJob : Job
 		Enter(State.ToRestaurant);
 		string text = Util.StreetName(shop.Curb);
 		Log("order: restaurant " + Util.Fmt(shop.P) + " " + text + " (" + (int)Util.Dist2(position, shop.P) + " m) -> " + cust.Cat + " " + Util.Fmt(cust.P));
-		return "Order waiting at a restaurant" + ((text.Length <= 0) ? string.Empty : (" on " + text)) + ". Follow the GPS.";
+		return "Order waiting at a restaurant" + ((text.Length > 0) ? (" on " + text) : "") + ". Follow the GPS.";
 	}
 
 	public override void Update(int now)
@@ -386,11 +397,11 @@ public class FoodJob : Job
 				Function.Call(Hash.SET_ENTITY_VISIBLE, bag, !flag, false);
 			}
 		}
-		Spot spot = ((state != State.ToRestaurant) ? cust : shop);
-		Vector3 b = ((!spot.DoorReady) ? spot.Curb : spot.Door);
+		Spot spot = ((state == State.ToRestaurant) ? shop : cust);
+		Vector3 b = (spot.DoorReady ? spot.Door : spot.Curb);
 		if (!flag)
 		{
-			float val = ((!Util.Exists(jobVeh) || Util.Dead(jobVeh)) ? float.MaxValue : Util.Dist2(position, Util.Pos(jobVeh)));
+			float val = ((Util.Exists(jobVeh) && !Util.Dead(jobVeh)) ? Util.Dist2(position, Util.Pos(jobVeh)) : float.MaxValue);
 			float val2 = Util.Dist2(position, b);
 			if (Math.Min(val, val2) > awayM)
 			{
@@ -438,15 +449,15 @@ public class FoodJob : Job
 			if (flag4 || now - stateSince > 3000)
 			{
 				int num2 = (flag4 ? Function.Call<int>(Hash.GET_GPS_BLIP_ROUTE_LENGTH) : 0);
-				routeMeters = ((num2 <= 0) ? (Util.Dist2(position, cust.P) * 1.3f) : ((float)num2));
+				routeMeters = ((num2 > 0) ? ((float)num2) : (Util.Dist2(position, cust.P) * 1.3f));
 				pay = (int)Math.Round(baseFare + perKm * routeMeters / 1000f);
 				estimateMs = (int)(routeMeters / 12f * 1000f);
 				orderStart = now;
 				collisions = 0;
 				wasColliding = false;
 				string text = Util.StreetName(cust.Curb);
-				Msg("Order picked up", "Deliver to " + Describe(cust) + ((text.Length <= 0) ? string.Empty : (" on " + text)) + ". " + (routeMeters / 1000f).ToString("0.0") + " km, pay $" + pay + ".");
-				Log("deliver: " + cust.Cat + " " + text + ", route " + (int)routeMeters + " m" + ((!flag4) ? " (estimated)" : string.Empty) + ", pay $" + pay);
+				Msg("Order picked up", "Deliver to " + Describe(cust) + ((text.Length > 0) ? (" on " + text) : "") + ". " + (routeMeters / 1000f).ToString("0.0") + " km, pay $" + pay + ".");
+				Log("deliver: " + cust.Cat + " " + text + ", route " + (int)routeMeters + " m" + (flag4 ? "" : " (estimated)") + ", pay $" + pay);
 				Enter(State.ToCustomer);
 			}
 			break;
@@ -479,20 +490,19 @@ public class FoodJob : Job
 
 	private static bool AtMarker(Vector3 me, Vector3 door)
 	{
-		return Util.Dist2(me, door) < 2f && Math.Abs(me.Z - door.Z) < 3f;
+		if (Util.Dist2(me, door) < 2f)
+		{
+			return Math.Abs(me.Z - door.Z) < 3f;
+		}
+		return false;
 	}
 
 	public override void Frame()
 	{
-		if (state != State.ToRestaurant && state != State.ToCustomer)
+		if (state == State.ToRestaurant || state == State.ToCustomer)
 		{
-			return;
-		}
-		Spot spot = ((state != State.ToRestaurant) ? cust : shop);
-		if (spot != null && spot.DoorReady && state != State.ToCustomer)
-		{
-			Vector3 position = Game.Player.Character.Position;
-			if (!(Util.Dist2(position, spot.Door) > 80f))
+			Spot spot = ((state == State.ToRestaurant) ? shop : cust);
+			if (spot != null && spot.DoorReady && state != State.ToCustomer && !(Util.Dist2(Game.Player.Character.Position, spot.Door) > 80f))
 			{
 				Function.Call(Hash.DRAW_MARKER, 1, spot.Door.X, spot.Door.Y, spot.Door.Z - 1f, 0f, 0f, 0f, 0f, 0f, 0f, 1.2f, 1.2f, 0.8f, 255, 200, 0, 120, false, false, 2, false, 0, 0, false);
 			}

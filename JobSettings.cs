@@ -35,7 +35,11 @@ public static class JobSettings
 		get
 		{
 			string text = Str("settings", "Log", "true").ToLowerInvariant();
-			return text != "false" && text != "0";
+			if (text != "false")
+			{
+				return text != "0";
+			}
+			return false;
 		}
 	}
 
@@ -57,16 +61,16 @@ public static class JobSettings
 			bool flag2 = false;
 			bool flag3 = false;
 			string[] array = File.ReadAllLines(text);
-			foreach (string text3 in array)
+			for (int i = 0; i < array.Length; i++)
 			{
-				string text4 = text3.Trim();
-				if (text4.Length == 0 || text4[0] == ';')
+				string text3 = array[i].Trim();
+				if (text3.Length == 0 || text3[0] == ';')
 				{
 					continue;
 				}
-				if (text4[0] == '[')
+				if (text3[0] == '[')
 				{
-					text2 = text4.Trim('[', ']').Trim().ToLowerInvariant();
+					text2 = text3.Trim('[', ']').Trim().ToLowerInvariant();
 					if (text2 == "rydemeat")
 					{
 						flag = true;
@@ -82,10 +86,10 @@ public static class JobSettings
 				}
 				else
 				{
-					int num = text4.IndexOf('=');
+					int num = text3.IndexOf('=');
 					if (num > 0)
 					{
-						values[text2 + "." + text4.Substring(0, num).Trim().ToLowerInvariant()] = text4.Substring(num + 1).Trim();
+						values[text2 + "." + text3.Substring(0, num).Trim().ToLowerInvariant()] = text3.Substring(num + 1).Trim();
 					}
 				}
 			}
@@ -294,14 +298,20 @@ public static class JobSettings
 
 	public static string Str(string section, string key, string d)
 	{
-		string value;
-		return (!values.TryGetValue(section + "." + key.ToLowerInvariant(), out value) || value.Length <= 0) ? d : value;
+		if (!values.TryGetValue(section + "." + key.ToLowerInvariant(), out var value) || value.Length <= 0)
+		{
+			return d;
+		}
+		return value;
 	}
 
 	public static float Num(string section, string key, float d)
 	{
-		float result;
-		return (!float.TryParse(Str(section, key, string.Empty), NumberStyles.Float, CultureInfo.InvariantCulture, out result)) ? d : result;
+		if (!float.TryParse(Str(section, key, ""), NumberStyles.Float, CultureInfo.InvariantCulture, out var result))
+		{
+			return d;
+		}
+		return result;
 	}
 
 	public static Keys Key(string section, string key)
