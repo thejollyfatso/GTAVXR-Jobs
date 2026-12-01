@@ -9,6 +9,8 @@ public static class Util
 {
 	public static readonly Random Rng = new Random();
 
+	public const int NodeHighway = 64;
+
 	public static readonly string[] CivilianModels = new string[20]
 	{
 		"a_m_y_business_01", "a_f_y_business_01", "a_m_m_business_01", "a_f_y_business_02", "a_m_y_hipster_01", "a_f_y_hipster_01", "a_m_y_hipster_02", "a_f_y_hipster_02", "a_m_m_bevhills_01", "a_f_m_bevhills_01",
@@ -48,11 +50,7 @@ public static class Util
 
 	public static bool Exists(int h)
 	{
-		if (h != 0)
-		{
-			return Function.Call<bool>(Hash.DOES_ENTITY_EXIST, h);
-		}
-		return false;
+		return h != 0 && Function.Call<bool>(Hash.DOES_ENTITY_EXIST, h);
 	}
 
 	public static bool Dead(int h)
@@ -147,24 +145,69 @@ public static class Util
 		return node != Vector3.Zero;
 	}
 
+	public static int NodeFlags(Vector3 p)
+	{
+		OutputArgument outputArgument = new OutputArgument();
+		OutputArgument outputArgument2 = new OutputArgument();
+		if (!Function.Call<bool>(Hash.GET_VEHICLE_NODE_PROPERTIES, p.X, p.Y, p.Z, outputArgument, outputArgument2))
+		{
+			return -1;
+		}
+		return outputArgument2.GetResult<int>();
+	}
+
+	public static bool PavementNear(Vector3 p, float maxDist, out Vector3 spot)
+	{
+		spot = Vector3.Zero;
+		OutputArgument outputArgument = new OutputArgument();
+		if (!Function.Call<bool>(Hash.GET_SAFE_COORD_FOR_PED, p.X, p.Y, p.Z, true, outputArgument, 16))
+		{
+			return false;
+		}
+		Vector3 result = outputArgument.GetResult<Vector3>();
+		if (result == Vector3.Zero || Dist2(result, p) > maxDist)
+		{
+			return false;
+		}
+		spot = result;
+		return true;
+	}
+
 	public static bool FindRoadSpot(Vector3 from, float min, float max, out Vector3 node, out float heading)
+	{
+		return FindRoadSpot(from, min, max, 0, out node, out heading);
+	}
+
+	public static bool FindRoadSpot(Vector3 from, float min, float max, int avoidFlags, out Vector3 node, out float heading)
 	{
 		node = Vector3.Zero;
 		heading = 0f;
-		for (int i = 0; i < 40; i++)
+		int num = ((avoidFlags == 0) ? 40 : 80);
+		for (int i = 0; i < num; i++)
 		{
-			double num = Rng.NextDouble() * Math.PI * 2.0;
-			float num2 = min + (float)Rng.NextDouble() * (max - min);
-			if (RoadNear(new Vector3(from.X + (float)Math.Cos(num) * num2, from.Y + (float)Math.Sin(num) * num2, from.Z), out var node2, out var heading2))
+			double num2 = Rng.NextDouble() * Math.PI * 2.0;
+			float num3 = min + (float)Rng.NextDouble() * (max - min);
+			Vector3 p = new Vector3(from.X + (float)Math.Cos(num2) * num3, from.Y + (float)Math.Sin(num2) * num3, from.Z);
+			if (!RoadNear(p, out var node2, out var heading2))
 			{
-				float num3 = Dist2(from, node2);
-				if (!(num3 < min) && !(num3 > max))
+				continue;
+			}
+			float num4 = Dist2(from, node2);
+			if (num4 < min || num4 > max)
+			{
+				continue;
+			}
+			if (avoidFlags != 0)
+			{
+				int num5 = NodeFlags(node2);
+				if (num5 < 0 || (num5 & avoidFlags) != 0)
 				{
-					node = node2;
-					heading = heading2;
-					return true;
+					continue;
 				}
 			}
+			node = node2;
+			heading = heading2;
+			return true;
 		}
 		return false;
 	}
@@ -179,13 +222,14 @@ public static class Util
 			int result = outputArgument.GetResult<int>();
 			if (result == 0)
 			{
-				return "";
+				return string.Empty;
 			}
-			return Function.Call<string>(Hash.GET_STREET_NAME_FROM_HASH_KEY, result) ?? "";
+			string text = Function.Call<string>(Hash.GET_STREET_NAME_FROM_HASH_KEY, result);
+			return text ?? string.Empty;
 		}
 		catch (Exception)
 		{
-			return "";
+			return string.Empty;
 		}
 	}
 

@@ -7,7 +7,7 @@ using GTA.UI;
 
 public class RydeMeJobs : Script
 {
-	public const string Version = "v5";
+	public const string Version = "v5.1";
 
 	public const int ExtraBase = 44;
 
@@ -45,7 +45,7 @@ public class RydeMeJobs : Script
 
 	private Job calling;
 
-	private string callName = "";
+	private string callName = string.Empty;
 
 	private int callingExtra = -1;
 
@@ -60,12 +60,13 @@ public class RydeMeJobs : Script
 		base.Tick += OnTick;
 		base.KeyDown += OnKeyDown;
 		base.Aborted += OnAborted;
-		string text = "";
+		string text = string.Empty;
 		for (int i = 0; i < jobs.Count; i++)
 		{
-			text = text + ((i > 0) ? ", " : "") + "'" + jobs[i].ContactName + "' at " + jobs[i].ContactIndex;
+			string text2 = text;
+			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + jobs[i].ContactName + "' at " + jobs[i].ContactIndex;
 		}
-		Util.Log("loaded v5, contacts " + text);
+		Util.Log("loaded v5.1, contacts " + text);
 	}
 
 	private Job ActiveJob()
@@ -157,7 +158,7 @@ public class RydeMeJobs : Script
 				string text = RequestFrom(job);
 				if (text != null)
 				{
-					Util.Msg(job.ContactName, job.Active ? "Job accepted" : "Request", text);
+					Util.Msg(job.ContactName, (!job.Active) ? "Request" : "Job accepted", text);
 				}
 			}
 			catch (Exception ex)
@@ -229,7 +230,7 @@ public class RydeMeJobs : Script
 				string text = RequestFrom(calling);
 				if (text != null)
 				{
-					Util.Msg(calling.ContactName, calling.Active ? "Job accepted" : "Request", text);
+					Util.Msg(calling.ContactName, (!calling.Active) ? "Request" : "Job accepted", text);
 				}
 				closeAt = gameTime + 1500;
 			}
@@ -326,7 +327,7 @@ public class RydeMeJobs : Script
 		DisplayCallUI(h, name, "CELL_211");
 		dialSound = Function.Call<int>(Hash.GET_SOUND_ID);
 		Function.Call(Hash.PLAY_SOUND_FRONTEND, dialSound, "Dial_and_Remote_Ring", "Phone_SoundSet_Default", true);
-		answerAt = Game.GameTime + ((extraId >= 0) ? 1000 : 2500);
+		answerAt = Game.GameTime + ((extraId < 0) ? 2500 : 1000);
 		hideNoteAt = Game.GameTime + 50;
 		Util.Log("contact called: " + name);
 	}
@@ -343,7 +344,7 @@ public class RydeMeJobs : Script
 
 	private static void DisplayCallUI(int h, string name, string statusLabel)
 	{
-		string text = (Function.Call<bool>(Hash.DOES_TEXT_LABEL_EXIST, statusLabel) ? Function.Call<string>(Hash.GET_FILENAME_FOR_AUDIO_CONVERSATION, statusLabel) : "");
+		string text = ((!Function.Call<bool>(Hash.DOES_TEXT_LABEL_EXIST, statusLabel)) ? string.Empty : Function.Call<string>(Hash.GET_FILENAME_FOR_AUDIO_CONVERSATION, statusLabel));
 		Function.Call(Hash.BEGIN_SCALEFORM_MOVIE_METHOD, h, "SET_DATA_SLOT");
 		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 4);
 		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 0);
@@ -367,7 +368,7 @@ public class RydeMeJobs : Script
 	{
 		try
 		{
-			int num = Notification.Show("");
+			int num = Notification.Show(string.Empty);
 			Notification.Hide(num);
 			Notification.Hide(num - 1);
 		}

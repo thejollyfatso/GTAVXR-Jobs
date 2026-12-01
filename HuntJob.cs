@@ -256,7 +256,7 @@ public class HuntJob : Job
 
 	private int carColour;
 
-	private string carName = "";
+	private string carName = string.Empty;
 
 	public override bool Active => phase != Phase.Idle;
 
@@ -309,7 +309,7 @@ public class HuntJob : Job
 
 	private void LoadMeetSpots()
 	{
-		string path = Path.Combine(JobSettings.Dir ?? "", "RydeMe_meetspots.txt");
+		string path = Path.Combine(JobSettings.Dir ?? string.Empty, "RydeMe_meetspots.txt");
 		string[] array;
 		try
 		{
@@ -420,7 +420,7 @@ public class HuntJob : Job
 		startTime = Game.GameTime;
 		deadline = startTime + limitMs;
 		startHealth = 0;
-		idleIndex = ((kind == Kind.Static) ? Util.Rng.Next(Idles.Length) : (-1));
+		idleIndex = ((kind != Kind.Static) ? (-1) : Util.Rng.Next(Idles.Length));
 		idleVerified = 0;
 		ringReadyAt = 0;
 		ringStopAt = (answerEnd = -1);
@@ -437,9 +437,9 @@ public class HuntJob : Job
 		nextPing = Game.GameTime + pingMs;
 		phase = Phase.Hunt;
 		string text2 = Util.StreetName(centre);
-		Log("contract: " + kind.ToString() + " " + modelName + ", " + (fighter ? "fight" : "flee") + ", " + aware.ToString() + (hasCrew ? ", crew" : "") + ", bonus " + bonus.ToString() + ", at " + Util.Fmt(spot) + " " + text2 + " | " + text);
+		Log(string.Concat("contract: ", kind, " ", modelName, ", ", (!fighter) ? "flee" : "fight", ", ", aware, (!hasCrew) ? string.Empty : ", crew", ", bonus ", bonus, ", at ", Util.Fmt(spot), " ", text2, " | ", text));
 		pendingDesc = text;
-		return "Target in the marked area" + ((text2.Length > 0) ? (" near " + text2) : "") + ". You have " + Clock(limitMs) + ". Pay $" + (int)Math.Round(pay) + ". " + BonusText() + (hasCrew ? " Expect company." : "");
+		return "Target in the marked area" + ((text2.Length <= 0) ? string.Empty : (" near " + text2)) + ". You have " + Clock(limitMs) + ". Pay $" + (int)Math.Round(pay) + ". " + BonusText() + ((!hasCrew) ? string.Empty : " Expect company.");
 	}
 
 	private Kind RollKind()
@@ -450,15 +450,7 @@ public class HuntJob : Job
 			return Kind.Static;
 		}
 		int num2 = Util.Rng.Next(num);
-		if (num2 >= wStatic)
-		{
-			if (num2 >= wStatic + wWalker)
-			{
-				return Kind.Driver;
-			}
-			return Kind.Walker;
-		}
-		return Kind.Static;
+		return (num2 >= wStatic) ? ((num2 < wStatic + wWalker) ? Kind.Walker : Kind.Driver) : Kind.Static;
 	}
 
 	private Aware RollAware()
@@ -469,15 +461,7 @@ public class HuntJob : Job
 			return Aware.Alerted;
 		}
 		int num2 = Util.Rng.Next(num);
-		if (num2 >= wAlerted)
-		{
-			if (num2 >= wAlerted + wReady)
-			{
-				return Aware.Unaware;
-			}
-			return Aware.Ready;
-		}
-		return Aware.Alerted;
+		return (num2 >= wAlerted) ? ((num2 < wAlerted + wReady) ? Aware.Ready : Aware.Unaware) : Aware.Alerted;
 	}
 
 	private Bonus RollBonus()
@@ -536,7 +520,7 @@ public class HuntJob : Job
 
 	private static int PickModel(string[] names, out string chosen)
 	{
-		chosen = "";
+		chosen = string.Empty;
 		for (int i = 0; i < 8; i++)
 		{
 			string text = names[Util.Rng.Next(names.Length)];
@@ -577,7 +561,7 @@ public class HuntJob : Job
 
 	private bool SpawnDriver(Vector3 node, float heading, out string modelName)
 	{
-		modelName = "";
+		modelName = string.Empty;
 		string chosen;
 		int num = PickModel(CarModels, out chosen);
 		if (num == 0 || !LoadModel(num, 3000))
@@ -598,7 +582,7 @@ public class HuntJob : Job
 		int num4 = ColourRgb[carColour, 2];
 		Function.Call(Hash.SET_VEHICLE_CUSTOM_PRIMARY_COLOUR, car, num2, num3, num4);
 		Function.Call(Hash.SET_VEHICLE_CUSTOM_SECONDARY_COLOUR, car, num2, num3, num4);
-		carName = "";
+		carName = string.Empty;
 		try
 		{
 			string text = Function.Call<string>(Hash.GET_DISPLAY_NAME_FROM_VEHICLE_MODEL, num);
@@ -637,12 +621,12 @@ public class HuntJob : Job
 	private string Describe(string modelName)
 	{
 		List<string> list = new List<string>();
-		list.Add("A " + ((modelName.Length > 4) ? modelName[4] : 'm') switch
+		list.Add("A " + ((modelName.Length <= 4) ? 'm' : modelName[4]) switch
 		{
-			'o' => "older ", 
 			'y' => "young ", 
-			_ => "", 
-		} + (male ? "man" : "woman"));
+			'o' => "older ", 
+			_ => string.Empty, 
+		} + ((!male) ? "woman" : "man"));
 		int num = Util.Rng.Next(3);
 		if (num < 2)
 		{
@@ -655,7 +639,7 @@ public class HuntJob : Job
 				Function.Call(Hash.SET_PED_PROP_INDEX, target, num2, num4, 0, true);
 				if (Function.Call<int>(Hash.GET_PED_PROP_INDEX, target, num2) == num4)
 				{
-					list.Add((num2 == 1) ? "wearing glasses" : "wearing headwear");
+					list.Add((num2 != 1) ? "wearing headwear" : "wearing glasses");
 				}
 			}
 		}
@@ -665,7 +649,7 @@ public class HuntJob : Job
 		}
 		if (kind == Kind.Driver)
 		{
-			list.Add("driving a " + ColourNames[carColour] + " " + ((carName.Length > 0) ? carName : "car"));
+			list.Add("driving a " + ColourNames[carColour] + " " + ((carName.Length <= 0) ? "car" : carName));
 		}
 		return string.Join(", ", list.ToArray()) + ".";
 	}
@@ -828,7 +812,7 @@ public class HuntJob : Job
 			centre = new Vector3(vector.X + (float)Math.Cos(num3) * num4, vector.Y + (float)Math.Sin(num3) * num4, vector.Z);
 			DrawSearch();
 			string text = Util.StreetName(vector);
-			Msg("Last seen", (text.Length > 0) ? ("Near " + text + ". Area updated.") : "Area updated.");
+			Msg("Last seen", (text.Length <= 0) ? "Area updated." : ("Near " + text + ". Area updated."));
 		}
 		if (frozen)
 		{
@@ -885,16 +869,16 @@ public class HuntJob : Job
 			{
 				CheckIdle(now);
 			}
-			bool num5 = Function.Call<int>(Hash.GET_ENTITY_HEALTH, target) < startHealth || (car != 0 && Util.Exists(car) && Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, car, character.Handle, true));
-			float num6 = ((aware == Aware.Ready) ? readyM : unawareM);
+			bool flag = Function.Call<int>(Hash.GET_ENTITY_HEALTH, target) < startHealth || (car != 0 && Util.Exists(car) && Function.Call<bool>(Hash.HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY, car, character.Handle, true));
+			float num5 = ((aware != Aware.Ready) ? unawareM : readyM);
 			string text2 = null;
-			if (num5)
+			if (flag)
 			{
 				text2 = "hurt";
 			}
-			else if (aware != Aware.Alerted && num2 < num6)
+			else if (aware != Aware.Alerted && num2 < num5)
 			{
-				text2 = "player within " + num6 + " m";
+				text2 = "player within " + num5 + " m";
 			}
 			else if (aware == Aware.Alerted)
 			{
@@ -908,7 +892,7 @@ public class HuntJob : Job
 		else if (now >= nextRetask)
 		{
 			nextRetask = now + 5000;
-			int taskHash = (fighter ? TASK_COMBAT : TASK_FLEE);
+			int taskHash = ((!fighter) ? TASK_FLEE : TASK_COMBAT);
 			if (Util.TaskStatus(target, taskHash) == 7)
 			{
 				GiveTask();
@@ -949,10 +933,11 @@ public class HuntJob : Job
 		{
 			return;
 		}
-		string text = (male ? "He's " : "She's ");
+		string text = ((!male) ? "She's " : "He's ");
 		if (kind == Kind.Walker)
 		{
-			if (Util.TaskStatus(target, TASK_WANDER_AREA) == 1)
+			int num = Util.TaskStatus(target, TASK_WANDER_AREA);
+			if (num == 1)
 			{
 				idleVerified = 1;
 				Msg("Spotter", text + "walking around.");
@@ -984,7 +969,7 @@ public class HuntJob : Job
 		reacted = true;
 		ringStopAt = (answerEnd = -1);
 		Function.Call(Hash.STOP_PED_RINGTONE, target);
-		Log("react (" + why + "): " + (fighter ? "fight" : "flee"));
+		Log("react (" + why + "): " + ((!fighter) ? "flee" : "fight"));
 		if (fighter)
 		{
 			Function.Call(Hash.GIVE_WEAPON_TO_PED, target, WEAPON_PISTOL, 120, false, true);
@@ -1093,7 +1078,7 @@ public class HuntJob : Job
 
 	private void ScanWrongKills(Vector3 myPos)
 	{
-		Vector3 vector = ((targetBlip != null) ? Util.Pos(target) : centre);
+		Vector3 vector = ((!(targetBlip != null)) ? centre : Util.Pos(target));
 		if (Util.Dist2(myPos, vector) > searchR + 150f)
 		{
 			return;
@@ -1158,7 +1143,7 @@ public class HuntJob : Job
 		{
 			payout = 0;
 		}
-		Log("killed: cause " + num + ", bonus " + bonus.ToString() + (flag ? " met" : " missed") + ", crew " + crewCame + ", wrong kills " + wrongKills + ", " + Clock(deadline - now) + " left, payout $" + payout);
+		Log(string.Concat("killed: cause ", num, ", bonus ", bonus, (!flag) ? " missed" : " met", ", crew ", crewCame, ", wrong kills ", wrongKills, ", ", Clock(deadline - now), " left, payout $", payout));
 		Vector3 upMeeting = Util.Pos(target);
 		RemoveSearch();
 		Util.RemoveBlip(targetBlip);
@@ -1172,9 +1157,9 @@ public class HuntJob : Job
 			Clear();
 			return;
 		}
-		string text = (flag ? " Bonus earned." : " No bonus.") + (crewCame ? (" Includes $" + backupBonus + " for the crew.") : "") + ((wrongKills > 0) ? (" Minus $" + wrongKills * wrongKillPenalty + " for the mess.") : "");
+		string text = ((!flag) ? " No bonus." : " Bonus earned.") + ((!crewCame) ? string.Empty : (" Includes $" + backupBonus + " for the crew.")) + ((wrongKills <= 0) ? string.Empty : (" Minus $" + wrongKills * wrongKillPenalty + " for the mess."));
 		string text2 = Util.StreetName(meet.P);
-		Msg("Target down", "Meet my associate" + ((text2.Length > 0) ? (" on " + text2) : "") + " for your $" + payout + "." + text);
+		Msg("Target down", "Meet my associate" + ((text2.Length <= 0) ? string.Empty : (" on " + text2)) + " for your $" + payout + "." + text);
 	}
 
 	private bool SetUpMeeting(Vector3 body)
@@ -1245,7 +1230,7 @@ public class HuntJob : Job
 		meetBlip = Util.SetBlip(null, meet.P, "Associate", 2);
 		nextHeatMsg = 0;
 		phase = Phase.Meet;
-		Log("meeting: " + meet.Name + " " + Util.Fmt(meet.P) + ", " + (int)Util.Dist2(body, meet.P) + " m from the body, " + text + ((meetCar != 0) ? ", with car" : ""));
+		Log("meeting: " + meet.Name + " " + Util.Fmt(meet.P) + ", " + (int)Util.Dist2(body, meet.P) + " m from the body, " + text + ((meetCar == 0) ? string.Empty : ", with car"));
 		return true;
 	}
 
@@ -1517,7 +1502,7 @@ public class HuntJob : Job
 		float num = tPos.X - me.X;
 		float num2 = tPos.Y - me.Y;
 		double num3 = Math.Atan2(num2, num);
-		double num4 = ((Math.Sqrt(num * num + num2 * num2) < 200.0) ? (num3 + (Util.Rng.NextDouble() - 0.5) * 2.0) : (Util.Rng.NextDouble() * Math.PI * 2.0));
+		double num4 = ((!(Math.Sqrt(num * num + num2 * num2) < 200.0)) ? (Util.Rng.NextDouble() * Math.PI * 2.0) : (num3 + (Util.Rng.NextDouble() - 0.5) * 2.0));
 		float num5 = 20f + (float)Util.Rng.NextDouble() * 25f;
 		Vector3 vector = new Vector3(tPos.X + (float)Math.Cos(num4) * num5, tPos.Y + (float)Math.Sin(num4) * num5, tPos.Z);
 		OutputArgument outputArgument = new OutputArgument();

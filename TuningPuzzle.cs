@@ -91,6 +91,6 @@ public class TuningPuzzle : RepairPuzzle
 			Lose(text2 + " Out of tries.");
 			return;
 		}
-		Msg("tuning", text2 + " " + TriesLeft + ((TriesLeft == 1) ? " try" : " tries") + " left.");
+		Msg("tuning", text2 + " " + TriesLeft + ((TriesLeft != 1) ? " tries" : " try") + " left.");
 	}
 }

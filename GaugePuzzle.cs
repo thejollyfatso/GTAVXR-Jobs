@@ -70,21 +70,7 @@ public class GaugePuzzle : RepairPuzzle
 					Frac frac = Frac.Apply(Frac.Apply(Frac.Of(g[array4[0]]), j, Frac.Of(g[array4[1]])), k, Frac.Of(g[array4[2]]));
 					if (Clears(frac))
 					{
-						string[] obj = new string[9]
-						{
-							"(",
-							g[array4[0]].ToString(),
-							array2[j],
-							g[array4[1]].ToString(),
-							")",
-							array2[k],
-							g[array4[2]].ToString(),
-							"=",
-							null
-						};
-						Frac frac2 = frac;
-						obj[8] = frac2.ToString();
-						return string.Concat(obj);
+						return "(" + g[array4[0]] + array2[j] + g[array4[1]] + ")" + array2[k] + g[array4[2]] + "=" + frac;
 					}
 				}
 			}
@@ -134,20 +120,13 @@ public class GaugePuzzle : RepairPuzzle
 			first = id;
 			value = Frac.Of(G[id]);
 			phase = 1;
-			Frac frac = value;
-			Msg("gauges", "Reading " + frac.ToString() + ". Now an adjustment.");
+			Msg("gauges", string.Concat("Reading ", value, ". Now an adjustment."));
 		}
 		else if (phase == 1 && id >= 10 && id < 14)
 		{
 			op1 = id - 10;
 			phase = 2;
-			string[] obj = new string[5] { "Reading ", null, null, null, null };
-			Frac frac = value;
-			obj[1] = frac.ToString();
-			obj[2] = ", ";
-			obj[3] = OpVerbs[op1];
-			obj[4] = "... which gauge?";
-			Msg("gauges", string.Concat(obj));
+			Msg("gauges", string.Concat("Reading ", value, ", ", OpVerbs[op1], "... which gauge?"));
 		}
 		else if (phase == 2 && id >= 0 && id < 3 && !used[id])
 		{
@@ -156,13 +135,7 @@ public class GaugePuzzle : RepairPuzzle
 			value = Frac.Apply(value, op1, Frac.Of(G[id]));
 			phase = 3;
 			int num = 3 - first - second;
-			string[] obj2 = new string[5] { "Reading ", null, null, null, null };
-			Frac frac = value;
-			obj2[1] = frac.ToString();
-			obj2[2] = ". Last adjustment, by gauge ";
-			obj2[3] = G[num].ToString();
-			obj2[4] = ".";
-			Msg("gauges", string.Concat(obj2));
+			Msg("gauges", string.Concat("Reading ", value, ". Last adjustment, by gauge ", G[num], "."));
 		}
 		else if (phase == 3 && id >= 10 && id < 14)
 		{
@@ -171,13 +144,11 @@ public class GaugePuzzle : RepairPuzzle
 			value = Frac.Apply(value, id - 10, Frac.Of(G[num2]));
 			if (Clears(value))
 			{
-				Frac frac = value;
-				Win("Reading " + frac.ToString() + ". System clear.");
+				Win(string.Concat("Reading ", value, ". System clear."));
 			}
 			else
 			{
-				Frac frac = value;
-				Lose("Reading " + frac.ToString() + ", needed 12 or 24. It needs a shop.");
+				Lose(string.Concat("Reading ", value, ", needed 12 or 24. It needs a shop."));
 			}
 		}
 	}

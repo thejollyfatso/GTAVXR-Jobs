@@ -53,7 +53,7 @@ public class DiagnosisPuzzle : RepairPuzzle
 	public DiagnosisPuzzle(string side, Random rng, int diagnosticsFee)
 		: base(side, rng)
 	{
-		Fault[] array = ((side == "Front") ? Front : Back);
+		Fault[] array = ((!(side == "Front")) ? Back : Front);
 		fee = Math.Max(0, diagnosticsFee);
 		Real = array[rng.Next(array.Length)];
 		int num = rng.Next(3);
@@ -88,7 +88,7 @@ public class DiagnosisPuzzle : RepairPuzzle
 					}
 				}
 			}
-			(flag ? list : list2).Add(fault);
+			((!flag) ? list2 : list).Add(fault);
 		}
 		ShuffleFaults(list);
 		ShuffleFaults(list2);
