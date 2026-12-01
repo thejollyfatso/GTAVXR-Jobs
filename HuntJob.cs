@@ -210,7 +210,14 @@ public class HuntJob : Job
 
 	private int nextScan;
 
-	private static readonly string[] CrewModels = new string[8] { "g_m_y_mexgoon_01", "g_m_y_mexgoon_02", "g_m_y_ballaeast_01", "g_m_y_ballasout_01", "g_m_y_salvagoon_01", "g_m_m_armgoon_01", "g_m_y_lost_01", "g_m_y_korean_01" };
+	private static readonly string[][] CrewThemes = new string[3][]
+	{
+		new string[2] { "s_m_m_highsec_01", "s_m_m_highsec_02" },
+		new string[2] { "s_m_m_armoured_01", "s_m_m_armoured_02" },
+		new string[3] { "s_m_y_blackops_01", "s_m_y_blackops_02", "s_m_y_blackops_03" }
+	};
+
+	private static readonly string[] CrewThemeNames = new string[3] { "suits", "security", "contractors" };
 
 	private const int MaxBackup = 8;
 
@@ -220,6 +227,8 @@ public class HuntJob : Job
 
 	private readonly int backupBonus;
 
+	private readonly int backupWarnChance;
+
 	private readonly int[] crew = new int[8];
 
 	private readonly bool[] crewFrozen = new bool[8];
@@ -228,7 +237,11 @@ public class HuntJob : Job
 
 	private int crewRetask;
 
+	private int crewTheme;
+
 	private bool crewCame;
+
+	private bool crewWarn;
 
 	private readonly List<MeetSpot> meetSpots = new List<MeetSpot>();
 
@@ -253,6 +266,24 @@ public class HuntJob : Job
 	private int leavingCar;
 
 	private int leavingUntil;
+
+	private const string EnvelopeModel = "prop_cash_envelope_01";
+
+	private const int BONE_R_HAND = 57005;
+
+	private const float HandoffMetres = 1.5f;
+
+	private int envelope;
+
+	private int handoffStart = -1;
+
+	private int heldEnvelope;
+
+	private int heldUntil;
+
+	private bool handoffAnim;
+
+	private bool envelopeGiven;
 
 	private int carColour;
 
@@ -279,6 +310,7 @@ public class HuntJob : Job
 		backupMin = Math.Max(0, Math.Min(8, (int)JobSettings.Num("headhunter", "BackupMin", 2f)));
 		backupMax = Math.Max(backupMin, Math.Min(8, (int)JobSettings.Num("headhunter", "BackupMax", 5f)));
 		backupBonus = (int)JobSettings.Num("headhunter", "BackupBonus", 500f);
+		backupWarnChance = (int)JobSettings.Num("headhunter", "BackupWarnChance", 50f);
 		wStatic = Math.Max(0, (int)JobSettings.Num("headhunter", "WeightStatic", 1f));
 		wWalker = Math.Max(0, (int)JobSettings.Num("headhunter", "WeightWalker", 1f));
 		wDriver = Math.Max(0, (int)JobSettings.Num("headhunter", "WeightDriver", 1f));
@@ -416,6 +448,8 @@ public class HuntJob : Job
 		fighter = Util.Rng.Next(100) < fightChance;
 		aware = RollAware();
 		hasCrew = Util.Rng.Next(100) < backupChance;
+		crewTheme = Util.Rng.Next(CrewThemes.Length);
+		crewWarn = hasCrew && Util.Rng.Next(100) < backupWarnChance;
 		bonus = RollBonus();
 		startTime = Game.GameTime;
 		deadline = startTime + limitMs;
@@ -437,9 +471,9 @@ public class HuntJob : Job
 		nextPing = Game.GameTime + pingMs;
 		phase = Phase.Hunt;
 		string text2 = Util.StreetName(centre);
-		Log("contract: " + kind.ToString() + " " + modelName + ", " + (fighter ? "fight" : "flee") + ", " + aware.ToString() + (hasCrew ? ", crew" : "") + ", bonus " + bonus.ToString() + ", at " + Util.Fmt(spot) + " " + text2 + " | " + text);
+		Log("contract: " + kind.ToString() + " " + modelName + ", " + (fighter ? "fight" : "flee") + ", " + aware.ToString() + (hasCrew ? (", crew (" + CrewThemeNames[crewTheme] + (crewWarn ? ", warned" : ", surprise") + ")") : "") + ", bonus " + bonus.ToString() + ", at " + Util.Fmt(spot) + " " + text2 + " | " + text);
 		pendingDesc = text;
-		return "Target in the marked area" + ((text2.Length > 0) ? (" near " + text2) : "") + ". You have " + Clock(limitMs) + ". Pay $" + (int)Math.Round(pay) + ". " + BonusText() + (hasCrew ? " Expect company." : "");
+		return "Target in the marked area" + ((text2.Length > 0) ? (" near " + text2) : "") + ". You have " + Clock(limitMs) + ". Pay $" + (int)Math.Round(pay) + ". " + BonusText() + (crewWarn ? " Expect company." : "");
 	}
 
 	private Kind RollKind()
@@ -1215,6 +1249,17 @@ public class HuntJob : Job
 		PrepPed(associate);
 		Function.Call(Hash.FREEZE_ENTITY_POSITION, associate, true);
 		assocFrozen = true;
+		handoffStart = -1;
+		envelopeGiven = false;
+		envelope = MakeEnvelope(meet.P);
+		if (envelope != 0)
+		{
+			AttachToRightHand(envelope, associate);
+		}
+		else
+		{
+			Log("envelope prop didn't load; the handoff goes ahead without it");
+		}
 		meetCar = 0;
 		if (Util.RoadNear(meet.P, out var node, out var heading) && Util.Dist2(node, meet.P) < 40f)
 		{
@@ -1263,7 +1308,18 @@ public class HuntJob : Job
 		}
 		if (!Util.Exists(associate) || Util.Dead(associate))
 		{
-			Fail("Madrazo's man is dead. No pay.");
+			if (envelopeGiven)
+			{
+				DropEnvelope();
+				associate = 0;
+				ReleaseEntity(meetCar);
+				meetCar = 0;
+				Clear();
+			}
+			else
+			{
+				Fail("Madrazo's man is dead. No pay.");
+			}
 			return;
 		}
 		Vector3 position = meP.Position;
@@ -1278,47 +1334,90 @@ public class HuntJob : Job
 		if (assocFrozen && num < 100f && Util.GroundAndRelease(associate))
 		{
 			assocFrozen = false;
+			Function.Call(Hash.CLEAR_PED_TASKS, associate);
 			Function.Call(Hash.SET_ENTITY_HEADING, associate, meet.Heading);
-			Function.Call(Hash.TASK_START_SCENARIO_IN_PLACE, associate, "WORLD_HUMAN_SMOKING", 0, true);
+			Function.Call(Hash.TASK_STAND_STILL, associate, -1);
 		}
-		if (assocFrozen || num > 6f || Math.Abs(position.Z - b.Z) > 4f || Function.Call<float>(Hash.GET_ENTITY_SPEED, meP.Handle) > 3f)
+		if (assocFrozen)
 		{
 			return;
 		}
-		if (player.WantedLevel > 0)
+		if (handoffStart < 0)
 		{
-			if (now >= nextHeatMsg)
+			if (num > 1.5f || Math.Abs(position.Z - b.Z) > 2f || Function.Call<bool>(Hash.IS_PED_IN_ANY_VEHICLE, meP.Handle, false) || Function.Call<float>(Hash.GET_ENTITY_SPEED, meP.Handle) > 1f)
 			{
-				nextHeatMsg = now + 15000;
-				Msg("Associate", "Lose the heat first.");
+				return;
 			}
+			if (player.WantedLevel > 0)
+			{
+				if (now >= nextHeatMsg)
+				{
+					nextHeatMsg = now + 15000;
+					Msg("Associate", "Lose the heat first.");
+				}
+				return;
+			}
+			handoffStart = now;
+			handoffAnim = true;
+			Function.Call(Hash.CLEAR_PED_TASKS, associate);
+			Function.Call(Hash.TASK_TURN_PED_TO_FACE_ENTITY, associate, meP.Handle, 1000);
+			Function.Call(Hash.REQUEST_ANIM_DICT, "mp_common");
+			Util.RemoveBlip(meetBlip);
+			meetBlip = null;
+			Log("handoff started");
 			return;
 		}
-		Game.Player.Money += payout;
-		Msg("Paid", "+$" + payout + ". Contract complete.");
-		Log("paid $" + payout + " at " + meet.Name);
-		Util.RemoveBlip(meetBlip);
-		meetBlip = null;
-		Function.Call(Hash.CLEAR_PED_TASKS, associate);
-		if (meetCar != 0 && Util.Exists(meetCar) && Function.Call<bool>(Hash.IS_VEHICLE_DRIVEABLE, meetCar, false))
+		int num2 = now - handoffStart;
+		if (handoffAnim && num2 >= 600 && Function.Call<bool>(Hash.HAS_ANIM_DICT_LOADED, "mp_common"))
 		{
-			Function.Call(Hash.FREEZE_ENTITY_POSITION, meetCar, false);
-			Function.Call(Hash.TASK_ENTER_VEHICLE, associate, meetCar, 15000, -1, 1f, 1, 0);
-			leavingAssoc = associate;
-			leavingCar = meetCar;
-			leavingUntil = now + 20000;
+			Function.Call(Hash.TASK_PLAY_ANIM, associate, "mp_common", "givetake1_a", 8f, -8f, 2000, 48, 0f, false, false, false);
+			handoffAnim = false;
 		}
-		else
+		if (!envelopeGiven && num2 >= 1400)
 		{
-			Util.ReleasePed(associate, walkOff: true);
-			ReleaseEntity(meetCar);
+			envelopeGiven = true;
+			if (Util.Exists(envelope))
+			{
+				Function.Call(Hash.DETACH_ENTITY, envelope, true, true);
+				AttachToRightHand(envelope, meP.Handle);
+				heldEnvelope = envelope;
+				heldUntil = now + 3000;
+				envelope = 0;
+			}
+			Game.Player.Money += payout;
+			Msg("Paid", "+$" + payout + ". Contract complete.");
+			Log("paid $" + payout + " at " + meet.Name);
 		}
-		associate = (meetCar = 0);
-		Clear();
+		if (num2 >= 2600)
+		{
+			Function.Call(Hash.REMOVE_ANIM_DICT, "mp_common");
+			handoffStart = -1;
+			Function.Call(Hash.CLEAR_PED_TASKS, associate);
+			if (meetCar != 0 && Util.Exists(meetCar) && Function.Call<bool>(Hash.IS_VEHICLE_DRIVEABLE, meetCar, false))
+			{
+				Function.Call(Hash.FREEZE_ENTITY_POSITION, meetCar, false);
+				Function.Call(Hash.TASK_ENTER_VEHICLE, associate, meetCar, 15000, -1, 1f, 1, 0);
+				leavingAssoc = associate;
+				leavingCar = meetCar;
+				leavingUntil = now + 20000;
+			}
+			else
+			{
+				Util.ReleasePed(associate, walkOff: true);
+				ReleaseEntity(meetCar);
+			}
+			associate = (meetCar = 0);
+			Clear();
+		}
 	}
 
 	public override void Background()
 	{
+		if (heldEnvelope != 0 && Game.GameTime >= heldUntil)
+		{
+			Util.DeleteEntity(heldEnvelope);
+			heldEnvelope = 0;
+		}
 		if (leavingAssoc == 0)
 		{
 			return;
@@ -1344,6 +1443,35 @@ public class HuntJob : Job
 		}
 		ReleaseEntity(leavingCar);
 		leavingAssoc = (leavingCar = 0);
+	}
+
+	private int MakeEnvelope(Vector3 p)
+	{
+		int num = Util.Joaat("prop_cash_envelope_01");
+		if (!LoadModel(num, 2000))
+		{
+			return 0;
+		}
+		int num2 = Function.Call<int>(Hash.CREATE_OBJECT, num, p.X, p.Y, p.Z + 0.5f, false, false, false);
+		Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, num);
+		if (num2 != 0)
+		{
+			Function.Call(Hash.SET_ENTITY_AS_MISSION_ENTITY, num2, true, true);
+		}
+		return num2;
+	}
+
+	private static void AttachToRightHand(int obj, int ped)
+	{
+		int num = Function.Call<int>(Hash.GET_PED_BONE_INDEX, ped, 57005);
+		Function.Call(Hash.ATTACH_ENTITY_TO_ENTITY, obj, ped, num, 0.12f, 0.02f, -0.02f, 0f, 0f, 90f, true, true, false, true, 1, true);
+	}
+
+	private void DropEnvelope()
+	{
+		Util.DeleteEntity(envelope);
+		envelope = 0;
+		handoffStart = -1;
 	}
 
 	public override void Frame()
@@ -1438,6 +1566,7 @@ public class HuntJob : Job
 		meetBlip = null;
 		ReleaseCrew(calmDown: true);
 		ReleaseTarget(calmDown: true);
+		DropEnvelope();
 		if (associate != 0)
 		{
 			Util.ReleasePed(associate, walkOff: true);
@@ -1473,6 +1602,10 @@ public class HuntJob : Job
 		Util.DeleteEntity(car);
 		Util.DeleteEntity(associate);
 		Util.DeleteEntity(meetCar);
+		Util.DeleteEntity(envelope);
+		Util.DeleteEntity(heldEnvelope);
+		envelope = (heldEnvelope = 0);
+		handoffStart = -1;
 		if (leavingAssoc != 0)
 		{
 			Util.DeleteEntity(leavingAssoc);
@@ -1505,8 +1638,8 @@ public class HuntJob : Job
 			}
 		}
 		crewCame = crewCount > 0;
-		Log("crew: " + crewCount + " of " + num + " spawned");
-		if (crewCame)
+		Log("crew: " + crewCount + " of " + num + " spawned (" + CrewThemeNames[crewTheme] + ")");
+		if (crewCame && crewWarn)
 		{
 			Msg("Heads up", "Their crew is coming: " + crewCount + ".");
 		}
@@ -1535,7 +1668,7 @@ public class HuntJob : Job
 	private int SpawnCrew(Vector3 p)
 	{
 		string chosen;
-		int num = PickModel(CrewModels, out chosen);
+		int num = PickModel(CrewThemes[crewTheme], out chosen);
 		if (num == 0 || !LoadModel(num, 3000))
 		{
 			return 0;
