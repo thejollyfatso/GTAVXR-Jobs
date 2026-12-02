@@ -133,6 +133,8 @@ public class TacJob : Job
 
 	private bool roomCheckLogged;
 
+	private bool collFilter;
+
 	private int enemyCount;
 
 	private int aliveLast;
@@ -739,6 +741,8 @@ public class TacJob : Job
 				}
 				placeStart = now;
 				roomCheckLogged = false;
+				roomCheck = false;
+				collFilter = false;
 				Function.Call(Hash.FREEZE_ENTITY_POSITION, handle, false);
 				playerFrozen = false;
 				step = 3;
@@ -759,7 +763,7 @@ public class TacJob : Job
 			}
 			int num = guardTotal + patrolTotal;
 			ValidateEnemies(now);
-			if (enemyCount < num)
+			if (enemyCount < num && rejected < 40)
 			{
 				PlaceEnemies(num, now);
 			}
@@ -775,19 +779,24 @@ public class TacJob : Job
 				{
 					break;
 				}
-				if (enemyCount >= 3)
+				if (roomCheck)
+				{
+					DropUnchecked();
+				}
+				else
 				{
 					for (int j = 0; j < enemyCount; j++)
 					{
 						enemyChecked[j] = true;
 					}
+				}
+				if (enemyCount >= 3)
+				{
 					step = 4;
 					stepAt = now;
+					break;
 				}
-				else
-				{
-					BuildingFailed("only " + enemyCount + " of " + num + " guards inside (" + rejected + " placed outside the rooms and removed)");
-				}
+				BuildingFailed("only " + enemyCount + " of " + num + " guards inside (" + rejected + " placed outside the rooms and removed)");
 			}
 			break;
 		}
@@ -936,7 +945,7 @@ public class TacJob : Job
 				continue;
 			}
 			float num5 = Util.Dist2(result, entry);
-			if (num5 < 5f || num5 > 32f || Math.Abs(result.Z - entry.Z) > 3.5f || Function.Call<int>(Hash.GET_INTERIOR_AT_COORDS, result.X, result.Y, result.Z + 0.5f) != interior)
+			if (num5 < 5f || num5 > 32f || Math.Abs(result.Z - entry.Z) > 3.5f || Function.Call<int>(Hash.GET_INTERIOR_AT_COORDS, result.X, result.Y, result.Z + 0.5f) != interior || (collFilter && Function.Call<int>(Hash.GET_INTERIOR_FROM_COLLISION, result.X, result.Y, result.Z) != interior))
 			{
 				continue;
 			}
@@ -1020,56 +1029,75 @@ public class TacJob : Job
 	{
 		int handle = Game.Player.Character.Handle;
 		int num = Function.Call<int>(Hash.GET_INTERIOR_FROM_ENTITY, handle);
-		roomCheck = num != 0 && num == interior && rejected < 24;
+		if (num != 0 && num == interior)
+		{
+			roomCheck = true;
+		}
 		if (!roomCheckLogged)
 		{
 			roomCheckLogged = true;
+			collFilter = Function.Call<int>(Hash.GET_INTERIOR_FROM_COLLISION, entry.X, entry.Y, entry.Z) == interior;
+			Log("spot filter " + ((!collFilter) ? "off" : "on") + ": collision at the entry belongs to interior " + Function.Call<int>(Hash.GET_INTERIOR_FROM_COLLISION, entry.X, entry.Y, entry.Z));
 			Log("room check " + ((!roomCheck) ? "off" : "on") + ": player interior " + num + " of " + interior + ", room key " + Function.Call<int>(Hash.GET_ROOM_KEY_FROM_ENTITY, handle));
 		}
 		for (int num2 = enemyCount - 1; num2 >= 0; num2--)
 		{
-			if (!enemyChecked[num2])
+			if (!enemyChecked[num2] && roomCheck)
 			{
-				if (!roomCheck)
+				int num3 = now - enemyAt[num2];
+				if (num3 >= 500)
 				{
-					enemyChecked[num2] = true;
-				}
-				else
-				{
-					int num3 = now - enemyAt[num2];
-					if (num3 >= 500)
+					int num4 = enemy[num2];
+					bool flag = Util.Exists(num4);
+					int num5 = 0;
+					int num6 = 0;
+					if (flag)
 					{
-						int num4 = enemy[num2];
-						bool flag = Util.Exists(num4);
-						int num5 = 0;
-						int num6 = 0;
-						if (flag)
+						num5 = Function.Call<int>(Hash.GET_INTERIOR_FROM_ENTITY, num4);
+						num6 = Function.Call<int>(Hash.GET_ROOM_KEY_FROM_ENTITY, num4);
+						flag = num5 == interior && num6 != 0;
+					}
+					if (flag)
+					{
+						enemyChecked[num2] = true;
+					}
+					else if (num3 >= 1500)
+					{
+						Log("guard outside the rooms removed (interior " + num5 + " of " + interior + ", room key " + num6 + ")");
+						Del(num4);
+						for (int i = num2; i < enemyCount - 1; i++)
 						{
-							num5 = Function.Call<int>(Hash.GET_INTERIOR_FROM_ENTITY, num4);
-							num6 = Function.Call<int>(Hash.GET_ROOM_KEY_FROM_ENTITY, num4);
-							flag = num5 == interior && num6 != 0;
+							enemy[i] = enemy[i + 1];
+							enemyHealth[i] = enemyHealth[i + 1];
+							enemyAt[i] = enemyAt[i + 1];
+							enemyChecked[i] = enemyChecked[i + 1];
+							enemyPatrol[i] = enemyPatrol[i + 1];
 						}
-						if (flag)
-						{
-							enemyChecked[num2] = true;
-						}
-						else if (num3 >= 1500)
-						{
-							Log("guard outside the rooms removed (interior " + num5 + " of " + interior + ", room key " + num6 + ")");
-							Del(num4);
-							for (int i = num2; i < enemyCount - 1; i++)
-							{
-								enemy[i] = enemy[i + 1];
-								enemyHealth[i] = enemyHealth[i + 1];
-								enemyAt[i] = enemyAt[i + 1];
-								enemyChecked[i] = enemyChecked[i + 1];
-								enemyPatrol[i] = enemyPatrol[i + 1];
-							}
-							enemyCount--;
-							rejected++;
-						}
+						enemyCount--;
+						rejected++;
 					}
 				}
+			}
+		}
+	}
+
+	private void DropUnchecked()
+	{
+		for (int num = enemyCount - 1; num >= 0; num--)
+		{
+			if (!enemyChecked[num])
+			{
+				Del(enemy[num]);
+				for (int i = num; i < enemyCount - 1; i++)
+				{
+					enemy[i] = enemy[i + 1];
+					enemyHealth[i] = enemyHealth[i + 1];
+					enemyAt[i] = enemyAt[i + 1];
+					enemyChecked[i] = enemyChecked[i + 1];
+					enemyPatrol[i] = enemyPatrol[i + 1];
+				}
+				enemyCount--;
+				rejected++;
 			}
 		}
 	}
