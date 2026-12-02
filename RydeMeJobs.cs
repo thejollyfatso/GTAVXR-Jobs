@@ -7,7 +7,7 @@ using GTA.UI;
 
 public class RydeMeJobs : Script
 {
-	public const string Version = "v6";
+	public const string Version = "v6.1.1";
 
 	public const int ExtraBase = 45;
 
@@ -67,7 +67,7 @@ public class RydeMeJobs : Script
 			string text2 = text;
 			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + jobs[i].ContactName + "' at " + jobs[i].ContactIndex;
 		}
-		Util.Log("loaded v6, contacts " + text);
+		Util.Log("loaded v6.1.1, contacts " + text);
 	}
 
 	private Job ActiveJob()

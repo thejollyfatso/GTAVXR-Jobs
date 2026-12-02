@@ -121,6 +121,14 @@ public class TacJob : Job
 
 	private readonly int[] enemyHealth = new int[14];
 
+	private readonly int[] enemyAt = new int[14];
+
+	private readonly bool[] enemyChecked = new bool[14];
+
+	private readonly bool[] enemyPatrol = new bool[14];
+
+	private int rejected;
+
 	private int enemyCount;
 
 	private int aliveLast;
@@ -692,6 +700,7 @@ public class TacJob : Job
 				entryAdjusted = false;
 				adjustTries = 0;
 				enemyCount = 0;
+				rejected = 0;
 				Function.Call(Hash.REQUEST_COLLISION_AT_COORD, origin.X, origin.Y, origin.Z);
 				Function.Call(Hash.SET_ENTITY_COORDS, handle, entry.X, entry.Y, entry.Z, false, false, false, false);
 				interior = Function.Call<int>(Hash.GET_INTERIOR_AT_COORDS, entry.X, entry.Y, entry.Z);
@@ -742,23 +751,40 @@ public class TacJob : Job
 				AdjustEntry(handle);
 			}
 			int num = guardTotal + patrolTotal;
-			PlaceEnemies(num);
+			ValidateEnemies(now);
+			if (enemyCount < num)
+			{
+				PlaceEnemies(num, now);
+			}
 			int num2 = now - placeStart;
-			if (enemyCount >= num || (num2 > 3500 && enemyCount >= 3))
+			bool flag2 = UncheckedCount() == 0;
+			if (flag2 && (enemyCount >= num || (num2 > 3500 && enemyCount >= 3)))
 			{
 				step = 4;
 				stepAt = now;
 			}
 			else if (num2 > 9000)
 			{
-				BuildingFailed("only " + enemyCount + " of " + num + " guards found room (nav mesh?)");
+				if (flag2 && enemyCount >= 3)
+				{
+					step = 4;
+					stepAt = now;
+					break;
+				}
+				BuildingFailed("only " + enemyCount + " of " + num + " guards inside (" + rejected + " placed outside the rooms and removed)");
 			}
 			break;
 		}
 		case 4:
+		{
 			ReleaseCrewModels();
 			Function.Call(Hash.FREEZE_ENTITY_POSITION, handle, false);
 			playerFrozen = false;
+			for (int i = 0; i < enemyCount; i++)
+			{
+				GiveOrders(i);
+			}
+			Log("player room key " + Function.Call<int>(Hash.GET_ROOM_KEY_FROM_ENTITY, handle) + ", interior " + interior + ", rejected " + rejected);
 			arrivedZ = Util.Pos(handle).Z;
 			safetyUntil = now + 4000;
 			alarm = (shotFired = (cleared = false));
@@ -781,6 +807,7 @@ public class TacJob : Job
 			Msg("Clear it out", enemyCount + " hostiles inside. The exit is where you came in (marked on the map).");
 			break;
 		}
+		}
 	}
 
 	private int patrolCount()
@@ -796,6 +823,7 @@ public class TacJob : Job
 			Del(enemy[i]);
 		}
 		enemyCount = 0;
+		rejected = 0;
 		ReleaseCrewModels();
 		if (pinned)
 		{
@@ -869,7 +897,7 @@ public class TacJob : Job
 		themeModels.Clear();
 	}
 
-	private void PlaceEnemies(int want)
+	private void PlaceEnemies(int want, int now)
 	{
 		for (int i = 0; i < 10; i++)
 		{
@@ -910,12 +938,12 @@ public class TacJob : Job
 			}
 			if (!flag)
 			{
-				SpawnEnemy(result, enemyCount < patrolTotal);
+				SpawnEnemy(result, PatrolCount() < patrolTotal, now);
 			}
 		}
 	}
 
-	private void SpawnEnemy(Vector3 q, bool patrol)
+	private void SpawnEnemy(Vector3 q, bool patrol, int now)
 	{
 		int num = themeModels[Util.Rng.Next(themeModels.Count)];
 		int num2 = Function.Call<int>(Hash.CREATE_PED, 4, num, q.X, q.Y, q.Z + 0.3f, (float)(Util.Rng.NextDouble() * 360.0), false, true);
@@ -937,18 +965,102 @@ public class TacJob : Job
 			int num3 = Util.Joaat(WeaponNames[Util.Rng.Next(WeaponNames.Length)]);
 			Function.Call(Hash.GIVE_WEAPON_TO_PED, num2, num3, 250, false, true);
 			Function.Call(Hash.SET_BLOCKING_OF_NON_TEMPORARY_EVENTS, num2, false);
-			if (patrol)
+			Function.Call(Hash.FREEZE_ENTITY_POSITION, num2, true);
+			enemy[enemyCount] = num2;
+			enemyHealth[enemyCount] = Function.Call<int>(Hash.GET_ENTITY_HEALTH, num2);
+			enemyAt[enemyCount] = now;
+			enemyChecked[enemyCount] = false;
+			enemyPatrol[enemyCount] = patrol;
+			enemyCount++;
+		}
+	}
+
+	private int PatrolCount()
+	{
+		int num = 0;
+		for (int i = 0; i < enemyCount; i++)
+		{
+			if (enemyPatrol[i])
 			{
-				Function.Call(Hash.TASK_WANDER_IN_AREA, num2, q.X, q.Y, q.Z, 12f, 2f, 3f);
+				num++;
+			}
+		}
+		return num;
+	}
+
+	private int UncheckedCount()
+	{
+		int num = 0;
+		for (int i = 0; i < enemyCount; i++)
+		{
+			if (!enemyChecked[i])
+			{
+				num++;
+			}
+		}
+		return num;
+	}
+
+	private void ValidateEnemies(int now)
+	{
+		for (int num = enemyCount - 1; num >= 0; num--)
+		{
+			if (!enemyChecked[num])
+			{
+				int num2 = now - enemyAt[num];
+				if (num2 >= 250)
+				{
+					int num3 = enemy[num];
+					bool flag = Util.Exists(num3);
+					int num4 = 0;
+					int num5 = 0;
+					if (flag)
+					{
+						num4 = Function.Call<int>(Hash.GET_INTERIOR_FROM_ENTITY, num3);
+						num5 = Function.Call<int>(Hash.GET_ROOM_KEY_FROM_ENTITY, num3);
+						flag = num4 == interior && num5 != 0;
+					}
+					if (flag)
+					{
+						enemyChecked[num] = true;
+					}
+					else if (num2 >= 800)
+					{
+						Log("guard outside the rooms removed (interior " + num4 + " of " + interior + ", room key " + num5 + ")");
+						Del(num3);
+						for (int i = num; i < enemyCount - 1; i++)
+						{
+							enemy[i] = enemy[i + 1];
+							enemyHealth[i] = enemyHealth[i + 1];
+							enemyAt[i] = enemyAt[i + 1];
+							enemyChecked[i] = enemyChecked[i + 1];
+							enemyPatrol[i] = enemyPatrol[i + 1];
+						}
+						enemyCount--;
+						rejected++;
+					}
+				}
+			}
+		}
+	}
+
+	private void GiveOrders(int i)
+	{
+		int num = enemy[i];
+		if (Util.Exists(num))
+		{
+			Function.Call(Hash.FREEZE_ENTITY_POSITION, num, false);
+			Vector3 vector = Util.Pos(num);
+			if (enemyPatrol[i])
+			{
+				Function.Call(Hash.TASK_WANDER_IN_AREA, num, vector.X, vector.Y, vector.Z, 12f, 2f, 3f);
 			}
 			else
 			{
-				Function.Call(Hash.TASK_GUARD_CURRENT_POSITION, num2, 4f, 10f, true);
+				Function.Call(Hash.TASK_GUARD_CURRENT_POSITION, num, 4f, 10f, true);
 			}
-			Function.Call(Hash.SET_PED_KEEP_TASK, num2, true);
-			enemy[enemyCount] = num2;
-			enemyHealth[enemyCount] = Function.Call<int>(Hash.GET_ENTITY_HEALTH, num2);
-			enemyCount++;
+			Function.Call(Hash.SET_PED_KEEP_TASK, num, true);
+			enemyHealth[i] = Function.Call<int>(Hash.GET_ENTITY_HEALTH, num);
 		}
 	}
 
@@ -1042,20 +1154,33 @@ public class TacJob : Job
 						break;
 					}
 					int num2 = enemy[i];
-					if (Util.Exists(num2))
+					if (!Util.Exists(num2))
 					{
-						if (Util.Dead(num2))
-						{
-							text = "a guard went down";
-						}
-						else if (Function.Call<int>(Hash.GET_ENTITY_HEALTH, num2) < enemyHealth[i])
-						{
-							text = "a guard was hurt";
-						}
-						else if (Function.Call<bool>(Hash.IS_PED_IN_COMBAT, num2, meP.Handle))
-						{
-							text = "a guard saw the player";
-						}
+						continue;
+					}
+					if (Util.Dead(num2))
+					{
+						text = "a guard went down";
+						continue;
+					}
+					if (Function.Call<int>(Hash.GET_ENTITY_HEALTH, num2) < enemyHealth[i])
+					{
+						text = "a guard was hurt";
+						continue;
+					}
+					if (Function.Call<bool>(Hash.IS_PED_IN_COMBAT, num2, meP.Handle))
+					{
+						text = "a guard saw the player";
+						continue;
+					}
+					float num3 = Util.Dist2(Util.Pos(num2), position);
+					if (num3 < 5f)
+					{
+						text = "player right next to a guard";
+					}
+					else if (num3 < 30f && Function.Call<bool>(Hash.CAN_PED_SEE_HATED_PED, num2, meP.Handle))
+					{
+						text = "a guard has line of sight (" + (int)num3 + " m)";
 					}
 				}
 				if (text != null)
@@ -1073,11 +1198,11 @@ public class TacJob : Job
 				nextRetask = now + 4000;
 				for (int j = 0; j < enemyCount; j++)
 				{
-					int num3 = enemy[j];
-					if (Util.Exists(num3) && !Util.Dead(num3) && Util.TaskStatus(num3, TASK_COMBAT) == 7)
+					int num4 = enemy[j];
+					if (Util.Exists(num4) && !Util.Dead(num4) && Util.TaskStatus(num4, TASK_COMBAT) == 7)
 					{
-						Function.Call(Hash.TASK_COMBAT_PED, num3, meP.Handle, 0, 16);
-						Function.Call(Hash.SET_PED_KEEP_TASK, num3, true);
+						Function.Call(Hash.TASK_COMBAT_PED, num4, meP.Handle, 0, 16);
+						Function.Call(Hash.SET_PED_KEEP_TASK, num4, true);
 					}
 				}
 			}
