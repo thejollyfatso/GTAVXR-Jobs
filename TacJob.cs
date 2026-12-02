@@ -159,6 +159,12 @@ public class TacJob : Job
 
 	private int safetyUntil;
 
+	private bool noCops;
+
+	private int savedMaxWanted = 5;
+
+	private int driveSound = -1;
+
 	private string leaveMsg = string.Empty;
 
 	private int leaveAt;
@@ -340,6 +346,82 @@ public class TacJob : Job
 		return Function.Call<bool>(Hash.IS_CONTROL_PRESSED, 0, control) || Function.Call<bool>(Hash.IS_DISABLED_CONTROL_PRESSED, 0, control);
 	}
 
+	private void CopsOff()
+	{
+		if (!noCops)
+		{
+			savedMaxWanted = Function.Call<int>(Hash.GET_MAX_WANTED_LEVEL);
+			int num = Function.Call<int>(Hash.PLAYER_ID);
+			Function.Call(Hash.SET_PLAYER_WANTED_LEVEL, num, 0, false);
+			Function.Call(Hash.SET_PLAYER_WANTED_LEVEL_NOW, num, false);
+			Function.Call(Hash.SET_MAX_WANTED_LEVEL, 0);
+			Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, num, true);
+			noCops = true;
+			Log("wanted level off (max was " + savedMaxWanted + ")");
+		}
+	}
+
+	private void KeepCopsOff()
+	{
+		if (noCops)
+		{
+			int num = Function.Call<int>(Hash.PLAYER_ID);
+			if (Function.Call<int>(Hash.GET_PLAYER_WANTED_LEVEL, num) > 0)
+			{
+				Function.Call(Hash.SET_PLAYER_WANTED_LEVEL, num, 0, false);
+				Function.Call(Hash.SET_PLAYER_WANTED_LEVEL_NOW, num, false);
+			}
+			if (Function.Call<int>(Hash.GET_MAX_WANTED_LEVEL) != 0)
+			{
+				Function.Call(Hash.SET_MAX_WANTED_LEVEL, 0);
+			}
+		}
+	}
+
+	private void CopsOn()
+	{
+		if (noCops)
+		{
+			noCops = false;
+			try
+			{
+				Function.Call(Hash.SET_MAX_WANTED_LEVEL, (savedMaxWanted <= 0) ? 5 : savedMaxWanted);
+				Function.Call(Hash.SET_POLICE_IGNORE_PLAYER, Function.Call<int>(Hash.PLAYER_ID), false);
+			}
+			catch (Exception)
+			{
+			}
+			Log("wanted level back on (max " + ((savedMaxWanted <= 0) ? 5 : savedMaxWanted) + ")");
+		}
+	}
+
+	private void DriveSoundOn()
+	{
+		if (driveSound < 0)
+		{
+			driveSound = Function.Call<int>(Hash.GET_SOUND_ID);
+			Function.Call(Hash.PLAY_SOUND_FRONTEND, driveSound, "Drive_Loop", "DLC_GR_MOC_Sounds", true);
+			Log("drive sound started (id " + driveSound + ")");
+		}
+	}
+
+	private void DriveSoundOff()
+	{
+		if (driveSound >= 0)
+		{
+			try
+			{
+				Log("drive sound stopped (finished early: " + Function.Call<bool>(Hash.HAS_SOUND_FINISHED, driveSound) + ")");
+				Function.Call(Hash.STOP_SOUND, driveSound);
+				Function.Call(Hash.RELEASE_SOUND_ID, driveSound);
+			}
+			catch (Exception)
+			{
+			}
+			driveSound = -1;
+		}
+	}
+
 	private static float Heading(int ent)
 	{
 		return Function.Call<float>(Hash.GET_ENTITY_HEADING, ent);
@@ -354,7 +436,7 @@ public class TacJob : Job
 		}
 		if (phase == Phase.Inside)
 		{
-			BeginLeave("Job cancelled. No pay.", Game.GameTime + 1500);
+			BeginLeave((!cleared) ? "Job cancelled. No pay." : ("Back at the vehicle. +$" + (int)Math.Round(pay) + "."), Game.GameTime + 1500);
 			return null;
 		}
 		if (phase != Phase.Idle)
@@ -534,6 +616,10 @@ public class TacJob : Job
 		{
 			Player player = Game.Player;
 			Ped character = player.Character;
+			if (phase != Phase.ToVan)
+			{
+				KeepCopsOff();
+			}
 			switch (phase)
 			{
 			case Phase.ToVan:
@@ -654,6 +740,7 @@ public class TacJob : Job
 		step = 0;
 		stepAt = Game.GameTime;
 		phase = Phase.Entering;
+		CopsOff();
 		Log("entering");
 	}
 
@@ -688,6 +775,7 @@ public class TacJob : Job
 		{
 		case 0:
 			Function.Call(Hash.DO_SCREEN_FADE_OUT, 500);
+			DriveSoundOn();
 			step = 1;
 			stepAt = now;
 			break;
@@ -826,6 +914,7 @@ public class TacJob : Job
 			catch (Exception)
 			{
 			}
+			DriveSoundOff();
 			Function.Call(Hash.DO_SCREEN_FADE_IN, 500);
 			phase = Phase.Inside;
 			Log("inside " + bldg.Name + ": interior " + interior + ", " + enemyCount + " guards (" + patrolCount() + " patrolling)");
@@ -1188,9 +1277,8 @@ public class TacJob : Job
 		if (!cleared && num == 0)
 		{
 			cleared = true;
-			Game.Player.Money += (int)Math.Round(pay);
-			Log("cleared " + bldg.Name + ", paid $" + (int)Math.Round(pay));
-			Msg("Site clear", "+$" + (int)Math.Round(pay) + ". Head back to the exit.");
+			Log("cleared " + bldg.Name + ", $" + (int)Math.Round(pay) + " on the way out");
+			Msg("Site clear", "Get out to get paid ($" + (int)Math.Round(pay) + "). The exit is where you came in.");
 		}
 		else
 		{
@@ -1305,7 +1393,7 @@ public class TacJob : Job
 		else if (pressStart >= 0)
 		{
 			pressStart = -1;
-			BeginLeave((!cleared) ? "You left the site. No pay." : "Back at the vehicle.", now);
+			BeginLeave((!cleared) ? "You left the site. No pay." : ("Back at the vehicle. +$" + (int)Math.Round(pay) + "."), now);
 		}
 	}
 
@@ -1322,7 +1410,7 @@ public class TacJob : Job
 		if (phase == Phase.Inside && id == 1)
 		{
 			Log("Leave Site called");
-			BeginLeave((!cleared) ? "You left the site. No pay." : "Back at the vehicle.", Game.GameTime + 1500);
+			BeginLeave((!cleared) ? "You left the site. No pay." : ("Back at the vehicle. +$" + (int)Math.Round(pay) + "."), Game.GameTime + 1500);
 		}
 	}
 
@@ -1355,6 +1443,7 @@ public class TacJob : Job
 			{
 			case 0:
 				Function.Call(Hash.DO_SCREEN_FADE_OUT, 500);
+				DriveSoundOn();
 				step = 1;
 				stepAt = now;
 				break;
@@ -1376,7 +1465,13 @@ public class TacJob : Job
 				{
 					Function.Call(Hash.FREEZE_ENTITY_POSITION, handle, false);
 					playerFrozen = false;
+					DriveSoundOff();
 					Function.Call(Hash.DO_SCREEN_FADE_IN, 500);
+					if (cleared)
+					{
+						Game.Player.Money += (int)Math.Round(pay);
+						Log("paid $" + (int)Math.Round(pay));
+					}
 					Finish(leaveMsg);
 				}
 				break;
@@ -1432,6 +1527,8 @@ public class TacJob : Job
 		Util.RemoveBlip(exitBlip);
 		pickupBlip = (exitBlip = null);
 		ReleaseVehicle();
+		DriveSoundOff();
+		CopsOn();
 		phase = Phase.Idle;
 	}
 
@@ -1507,6 +1604,8 @@ public class TacJob : Job
 		catch (Exception)
 		{
 		}
+		DriveSoundOff();
+		CopsOn();
 		phase = Phase.Idle;
 	}
 }
