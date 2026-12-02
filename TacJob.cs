@@ -50,6 +50,10 @@ public class TacJob : Job
 
 	private const int MaxEnemies = 14;
 
+	private const int PartialPay = 500;
+
+	private const int NoBuildingPay = 50;
+
 	private static readonly string[] VanModels = new string[3] { "stockade", "speedo", "baller2" };
 
 	private static readonly string[] DriverModels = new string[2] { "ig_madrazodriver_01", "g_m_m_mexboss_01" };
@@ -168,6 +172,16 @@ public class TacJob : Job
 	private string leaveMsg = string.Empty;
 
 	private int leaveAt;
+
+	private int leavePay;
+
+	private int relocateAt = -1;
+
+	private int relocateCheckAt = -1;
+
+	private int relocateRound;
+
+	private readonly bool[] moved = new bool[14];
 
 	public override bool Active => phase != Phase.Idle;
 
@@ -436,7 +450,7 @@ public class TacJob : Job
 		}
 		if (phase == Phase.Inside)
 		{
-			BeginLeave((!cleared) ? "Job cancelled. No pay." : ("Back at the vehicle. +$" + (int)Math.Round(pay) + "."), Game.GameTime + 1500);
+			LeaveFromInside("Job cancelled. No pay.", Game.GameTime + 1500);
 			return null;
 		}
 		if (phase != Phase.Idle)
@@ -784,7 +798,7 @@ public class TacJob : Job
 			{
 				if (!PickBuilding())
 				{
-					BeginLeave("No building worked out. Try again.", now);
+					BeginLeave("No building worked out. +$" + 50 + " for your time.", now, 50);
 					break;
 				}
 				Function.Call(Hash.FREEZE_ENTITY_POSITION, handle, true);
@@ -901,6 +915,7 @@ public class TacJob : Job
 			arrivedZ = Util.Pos(handle).Z;
 			safetyUntil = now + 4000;
 			alarm = (shotFired = (cleared = false));
+			relocateAt = (relocateCheckAt = -1);
 			exitArmed = false;
 			pressStart = -1;
 			nextRetask = now + 4000;
@@ -953,7 +968,7 @@ public class TacJob : Job
 		}
 		else
 		{
-			BeginLeave("Couldn't find a building that worked. Try again.", Game.GameTime);
+			BeginLeave("Couldn't find a building that worked. +$" + 50 + " for your time.", Game.GameTime, 50);
 		}
 	}
 
@@ -1224,6 +1239,108 @@ public class TacJob : Job
 		return num;
 	}
 
+	private bool SpotNearPlayer(Vector3 p, out Vector3 spot)
+	{
+		spot = Vector3.Zero;
+		for (int i = 0; i < 20; i++)
+		{
+			double num = Util.Rng.NextDouble() * Math.PI * 2.0;
+			float num2 = 10f + (float)Util.Rng.NextDouble() * 15f;
+			float num3 = p.X + (float)Math.Cos(num) * num2;
+			float num4 = p.Y + (float)Math.Sin(num) * num2;
+			OutputArgument outputArgument = new OutputArgument();
+			if (!Function.Call<bool>(Hash.GET_SAFE_COORD_FOR_PED, num3, num4, p.Z, false, outputArgument, 16))
+			{
+				continue;
+			}
+			Vector3 result = outputArgument.GetResult<Vector3>();
+			if (result == Vector3.Zero)
+			{
+				continue;
+			}
+			float num5 = Util.Dist2(result, p);
+			if (num5 < 6f || num5 > 28f || Math.Abs(result.Z - p.Z) > 3.5f || Function.Call<int>(Hash.GET_INTERIOR_AT_COORDS, result.X, result.Y, result.Z + 0.5f) != interior || (collFilter && Function.Call<int>(Hash.GET_INTERIOR_FROM_COLLISION, result.X, result.Y, result.Z) != interior))
+			{
+				continue;
+			}
+			bool flag = false;
+			for (int j = 0; j < enemyCount; j++)
+			{
+				if (flag)
+				{
+					break;
+				}
+				if (Util.Exists(enemy[j]) && Util.Dist2(result, Util.Pos(enemy[j])) < 2.5f)
+				{
+					flag = true;
+				}
+			}
+			if (!flag)
+			{
+				spot = result;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void Relocate(int now, Ped meP)
+	{
+		Vector3 position = meP.Position;
+		int num = 0;
+		int num2 = 0;
+		for (int i = 0; i < enemyCount; i++)
+		{
+			int num3 = enemy[i];
+			if (Util.Exists(num3) && !Util.Dead(num3) && (relocateRound <= 0 || moved[i]))
+			{
+				if (!SpotNearPlayer(position, out var spot))
+				{
+					num2++;
+					continue;
+				}
+				Function.Call(Hash.SET_ENTITY_COORDS, num3, spot.X, spot.Y, spot.Z, false, false, false, false);
+				moved[i] = true;
+				num++;
+			}
+		}
+		Log("Target round " + (relocateRound + 1) + ": moved " + num + ((num2 <= 0) ? string.Empty : (", no spot for " + num2)));
+		if (relocateRound == 0)
+		{
+			Msg("Site", "They know where you are. " + CountAlive() + " left.");
+		}
+		RaiseAlarm("Target called");
+		if (num > 0 && roomCheck)
+		{
+			relocateCheckAt = now + 1500;
+		}
+	}
+
+	private void CheckRelocated(int now, Ped meP)
+	{
+		int num = 0;
+		for (int i = 0; i < enemyCount; i++)
+		{
+			if (moved[i])
+			{
+				int num2 = enemy[i];
+				if (!Util.Exists(num2) || Util.Dead(num2) || (Function.Call<int>(Hash.GET_INTERIOR_FROM_ENTITY, num2) == interior && Function.Call<int>(Hash.GET_ROOM_KEY_FROM_ENTITY, num2) != 0))
+				{
+					moved[i] = false;
+				}
+				else
+				{
+					num++;
+				}
+			}
+		}
+		Log("Target check: " + num + " still outside the rooms");
+		if (num > 0 && ++relocateRound < 3)
+		{
+			Relocate(now, meP);
+		}
+	}
+
 	private void RaiseAlarm(string why)
 	{
 		alarm = true;
@@ -1264,6 +1381,16 @@ public class TacJob : Job
 		{
 			Fail("You left the site. No pay.");
 			return;
+		}
+		if (!cleared && relocateAt >= 0 && now >= relocateAt)
+		{
+			relocateAt = -1;
+			Relocate(now, meP);
+		}
+		if (!cleared && relocateCheckAt >= 0 && now >= relocateCheckAt)
+		{
+			relocateCheckAt = -1;
+			CheckRelocated(now, meP);
 		}
 		int num = CountAlive();
 		if (num < aliveLast)
@@ -1393,7 +1520,7 @@ public class TacJob : Job
 		else if (pressStart >= 0)
 		{
 			pressStart = -1;
-			BeginLeave((!cleared) ? "You left the site. No pay." : ("Back at the vehicle. +$" + (int)Math.Round(pay) + "."), now);
+			LeaveFromInside("You left the site. No pay.", now);
 		}
 	}
 
@@ -1403,21 +1530,68 @@ public class TacJob : Job
 		{
 			list.Add(new PuzzleContact(1, "Leave Site"));
 		}
+		if (phase == Phase.Inside && !cleared && CountAlive() > 0)
+		{
+			list.Add(new PuzzleContact(2, "Target"));
+		}
 	}
 
 	public override void CallExtra(int id)
 	{
-		if (phase == Phase.Inside && id == 1)
+		if (phase != Phase.Inside)
 		{
+			return;
+		}
+		switch (id)
+		{
+		case 2:
+			if (!cleared)
+			{
+				Log("Target called: moving " + CountAlive() + " guards near the player");
+				for (int i = 0; i < 14; i++)
+				{
+					moved[i] = false;
+				}
+				relocateRound = 0;
+				relocateCheckAt = -1;
+				relocateAt = Game.GameTime + 800;
+			}
+			break;
+		case 1:
 			Log("Leave Site called");
-			BeginLeave((!cleared) ? "You left the site. No pay." : ("Back at the vehicle. +$" + (int)Math.Round(pay) + "."), Game.GameTime + 1500);
+			LeaveFromInside("You left the site. No pay.", Game.GameTime + 1500);
+			break;
+		}
+	}
+
+	private void LeaveFromInside(string noPayMsg, int at)
+	{
+		int num = (int)Math.Round(pay);
+		int num2 = enemyCount - CountAlive();
+		if (cleared)
+		{
+			BeginLeave("Back at the vehicle. +$" + num + ".", at, num);
+		}
+		else if (num2 > 0)
+		{
+			BeginLeave("The rest got away. +$" + 500 + ".", at, 500);
+		}
+		else
+		{
+			BeginLeave(noPayMsg, at, 0);
 		}
 	}
 
 	private void BeginLeave(string message, int at)
 	{
+		BeginLeave(message, at, 0);
+	}
+
+	private void BeginLeave(string message, int at, int amount)
+	{
 		if (phase != Phase.Leaving)
 		{
+			leavePay = amount;
 			leaveMsg = message;
 			leaveAt = at;
 			step = 0;
@@ -1467,10 +1641,10 @@ public class TacJob : Job
 					playerFrozen = false;
 					DriveSoundOff();
 					Function.Call(Hash.DO_SCREEN_FADE_IN, 500);
-					if (cleared)
+					if (leavePay > 0)
 					{
-						Game.Player.Money += (int)Math.Round(pay);
-						Log("paid $" + (int)Math.Round(pay));
+						Game.Player.Money += leavePay;
+						Log("paid $" + leavePay);
 					}
 					Finish(leaveMsg);
 				}
