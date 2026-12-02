@@ -186,11 +186,7 @@ public class TowJob : Job
 			return false;
 		}
 		int num = Function.Call<int>(Hash.GET_ENTITY_MODEL, veh);
-		if (num != Util.Joaat("towtruck"))
-		{
-			return num == Util.Joaat("towtruck2");
-		}
-		return true;
+		return num == Util.Joaat("towtruck") || num == Util.Joaat("towtruck2");
 	}
 
 	private static int DrivenTowTruck()
@@ -205,11 +201,7 @@ public class TowJob : Job
 		{
 			return 0;
 		}
-		if (!IsTowTruck(num) || !Function.Call<bool>(Hash.IS_VEHICLE_DRIVEABLE, num, false))
-		{
-			return 0;
-		}
-		return num;
+		return (IsTowTruck(num) && Function.Call<bool>(Hash.IS_VEHICLE_DRIVEABLE, num, false)) ? num : 0;
 	}
 
 	public override string Request()
@@ -253,7 +245,13 @@ public class TowJob : Job
 		{
 			return false;
 		}
-		truck = Function.Call<int>(Hash.CREATE_VEHICLE, num, Depot.X, Depot.Y, Depot.Z + 0.5f, 0f, false, true, false);
+		InputArgument argument = num;
+		Vector3 depot = Depot;
+		InputArgument argument2 = depot.X;
+		Vector3 depot2 = Depot;
+		InputArgument argument3 = depot2.Y;
+		Vector3 depot3 = Depot;
+		truck = Function.Call<int>(Hash.CREATE_VEHICLE, argument, argument2, argument3, depot3.Z + 0.5f, 0f, false, true, false);
 		Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, num);
 		if (truck == 0)
 		{
@@ -330,7 +328,8 @@ public class TowJob : Job
 		repairJobPay = repairPayMin + Util.Rng.Next(repairPayMax - repairPayMin + 1);
 		puzzle = null;
 		puzzleSide = -1;
-		if (!Util.FindRoadSpot(Game.Player.Character.Position, callMin, callMax, out var node, out var heading))
+		Vector3 position = Game.Player.Character.Position;
+		if (!Util.FindRoadSpot(position, callMin, callMax, out var node, out var heading))
 		{
 			return "No calls nearby right now. Try again in a bit.";
 		}
@@ -344,8 +343,9 @@ public class TowJob : Job
 		blip = Util.SetBlip(blip, carSpot, ContactName + " call", 17);
 		Enter(State.ToCar);
 		string text = Util.StreetName(carSpot);
-		Log("job: " + kind.ToString() + ((kind == Kind.Repair) ? (" (front " + sides[0].ToString() + ", back " + sides[1].ToString() + ", pay $" + repairJobPay + ")") : "") + " at " + Util.Fmt(carSpot) + " " + text);
-		return ((kind == Kind.Tow) ? "Broken-down car needs a tow" : "Broken-down car needs a mechanic") + ((text.Length > 0) ? (" on " + text) : "") + ". Follow the GPS.";
+		Log(string.Concat("job: ", kind, (kind != Kind.Repair) ? string.Empty : string.Concat(" (front ", sides[0], ", back ", sides[1], ", pay $", repairJobPay, ")"), " at ", Util.Fmt(carSpot), " ", text));
+		string text2 = ((kind != Kind.Tow) ? "Broken-down car needs a mechanic" : "Broken-down car needs a tow");
+		return text2 + ((text.Length <= 0) ? string.Empty : (" on " + text)) + ". Follow the GPS.";
 	}
 
 	private bool SpawnBrokenCar(Vector3 node, float heading)
@@ -401,7 +401,8 @@ public class TowJob : Job
 
 	private bool RollSides()
 	{
-		if (sideWeights[0] + sideWeights[1] + sideWeights[2] <= 0)
+		int num = sideWeights[0] + sideWeights[1] + sideWeights[2];
+		if (num <= 0)
 		{
 			return false;
 		}
@@ -482,7 +483,7 @@ public class TowJob : Job
 				blip = null;
 				state = State.Idle;
 				string text = StartJob();
-				Msg((state == State.Idle) ? "No job" : "New job", text);
+				Msg((state != State.Idle) ? "New job" : "No job", text);
 			}
 			return;
 		}
@@ -506,7 +507,8 @@ public class TowJob : Job
 		float num3 = Util.Dist2(position, b);
 		if (!flag)
 		{
-			if (Math.Min((Util.Exists(truck) && !Util.Dead(truck)) ? Util.Dist2(position, Util.Pos(truck)) : float.MaxValue, num3) > awayM)
+			float val = ((!Util.Exists(truck) || Util.Dead(truck)) ? float.MaxValue : Util.Dist2(position, Util.Pos(truck)));
+			if (Math.Min(val, num3) > awayM)
 			{
 				if (awaySince < 0)
 				{
@@ -583,8 +585,8 @@ public class TowJob : Job
 			if (flag2 || now - stateSince > 3000)
 			{
 				int num5 = (flag2 ? Function.Call<int>(Hash.GET_GPS_BLIP_ROUTE_LENGTH) : 0);
-				routeMeters = ((num5 > 0) ? ((float)num5) : (Util.Dist2(position, Dropoffs[dropIndex]) * 1.3f));
-				pay = ((kind == Kind.Combo) ? repairJobPay : ((int)Math.Round(towBase + towPerKm * routeMeters / 1000f)));
+				routeMeters = ((num5 <= 0) ? (Util.Dist2(position, Dropoffs[dropIndex]) * 1.3f) : ((float)num5));
+				pay = ((kind != Kind.Combo) ? ((int)Math.Round(towBase + towPerKm * routeMeters / 1000f)) : repairJobPay);
 				Msg("Tow started", "Take it to " + DropoffNames[dropIndex] + ". " + (routeMeters / 1000f).ToString("0.0") + " km, pay $" + pay + ".");
 				Log("tow: to " + DropoffNames[dropIndex] + ", route " + (int)routeMeters + " m, pay $" + pay);
 				Enter(State.Towing);
@@ -645,7 +647,7 @@ public class TowJob : Job
 		Function.Call(Hash.GET_MODEL_DIMENSIONS, Function.Call<int>(Hash.GET_ENTITY_MODEL, car), outputArgument, outputArgument2);
 		Vector3 result = outputArgument.GetResult<Vector3>();
 		Vector3 result2 = outputArgument2.GetResult<Vector3>();
-		float num = ((i == 0) ? (result2.Y + 0.6f) : (result.Y - 0.6f));
+		float num = ((i != 0) ? (result.Y - 0.6f) : (result2.Y + 0.6f));
 		Vector3 result3 = Function.Call<Vector3>(Hash.GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS, car, 0f, num, 0f);
 		result3.Z = Util.Pos(car).Z;
 		return result3;
@@ -664,7 +666,7 @@ public class TowJob : Job
 				}
 				return;
 			}
-			Log("puzzle " + SideNames[puzzleSide] + " " + puzzle.Kind + (puzzle.Solved ? " solved" : " failed"));
+			Log("puzzle " + SideNames[puzzleSide] + " " + puzzle.Kind + ((!puzzle.Solved) ? " failed" : " solved"));
 			if (!puzzle.Solved)
 			{
 				puzzle = null;
@@ -680,7 +682,7 @@ public class TowJob : Job
 			puzzleSide = -1;
 			if (!done[0] || !done[1])
 			{
-				Msg(done[0] ? "Front done" : "Back done", done[0] ? "Now check the back." : "Now check the front.");
+				Msg((!done[0]) ? "Back done" : "Front done", (!done[0]) ? "Now check the front." : "Now check the back.");
 			}
 		}
 		if (inVeh)
@@ -727,7 +729,7 @@ public class TowJob : Job
 					}
 					else
 					{
-						Help("Press ~INPUT_CONTEXT~ to work on the " + ((i == 0) ? "front" : "back") + ".");
+						Help("Press ~INPUT_CONTEXT~ to work on the " + ((i != 0) ? "back" : "front") + ".");
 					}
 				}
 			}
@@ -745,7 +747,7 @@ public class TowJob : Job
 		if (side == Side.Clear)
 		{
 			done[i] = true;
-			Msg(SideNames[i] + "'s fine", (done[0] && done[1]) ? "" : (done[0] ? "Now check the back." : "Now check the front."));
+			Msg(SideNames[i] + "'s fine", (done[0] && done[1]) ? string.Empty : ((!done[0]) ? "Now check the front." : "Now check the back."));
 			Log("inspect " + SideNames[i] + ": all clear");
 			return;
 		}
@@ -888,7 +890,7 @@ public class TowJob : Job
 	{
 		Game.Player.Money += amount;
 		Msg(subject, "+$" + amount + ". Thanks for working with " + ContactName + ".");
-		Log("done (" + kind.ToString() + "): paid $" + amount);
+		Log(string.Concat("done (", kind, "): paid $", amount));
 		if (kind == Kind.Repair)
 		{
 			ReleaseLater(owner, car);

@@ -7,9 +7,9 @@ using GTA.UI;
 
 public class RydeMeJobs : Script
 {
-	public const string Version = "v5.3";
+	public const string Version = "v6";
 
-	public const int ExtraBase = 44;
+	public const int ExtraBase = 45;
 
 	private readonly List<Job> jobs = new List<Job>();
 
@@ -45,7 +45,7 @@ public class RydeMeJobs : Script
 
 	private Job calling;
 
-	private string callName = "";
+	private string callName = string.Empty;
 
 	private int callingExtra = -1;
 
@@ -57,15 +57,17 @@ public class RydeMeJobs : Script
 		jobs.Add(new FoodJob());
 		jobs.Add(new TowJob());
 		jobs.Add(new HuntJob());
+		jobs.Add(new TacJob());
 		base.Tick += OnTick;
 		base.KeyDown += OnKeyDown;
 		base.Aborted += OnAborted;
-		string text = "";
+		string text = string.Empty;
 		for (int i = 0; i < jobs.Count; i++)
 		{
-			text = text + ((i > 0) ? ", " : "") + "'" + jobs[i].ContactName + "' at " + jobs[i].ContactIndex;
+			string text2 = text;
+			text = text2 + ((i <= 0) ? string.Empty : ", ") + "'" + jobs[i].ContactName + "' at " + jobs[i].ContactIndex;
 		}
-		Util.Log("loaded v5.3, contacts " + text);
+		Util.Log("loaded v6, contacts " + text);
 	}
 
 	private Job ActiveJob()
@@ -157,7 +159,7 @@ public class RydeMeJobs : Script
 				string text = RequestFrom(job);
 				if (text != null)
 				{
-					Util.Msg(job.ContactName, job.Active ? "Job accepted" : "Request", text);
+					Util.Msg(job.ContactName, (!job.Active) ? "Request" : "Job accepted", text);
 				}
 			}
 			catch (Exception ex)
@@ -229,7 +231,7 @@ public class RydeMeJobs : Script
 				string text = RequestFrom(calling);
 				if (text != null)
 				{
-					Util.Msg(calling.ContactName, calling.Active ? "Job accepted" : "Request", text);
+					Util.Msg(calling.ContactName, (!calling.Active) ? "Request" : "Job accepted", text);
 				}
 				closeAt = gameTime + 1500;
 			}
@@ -265,7 +267,7 @@ public class RydeMeJobs : Script
 			}
 			for (int j = 0; j < extras.Count; j++)
 			{
-				DrawContact(num, 44 + j, extras[j].Name);
+				DrawContact(num, 45 + j, extras[j].Name);
 			}
 			bool flag = Function.Call<bool>(Hash.IS_DISABLED_CONTROL_PRESSED, 0, 176);
 			if (flag && !selectWasDown && selectQuery < 0 && answerAt < 0)
@@ -291,7 +293,7 @@ public class RydeMeJobs : Script
 				break;
 			}
 		}
-		int num3 = num2 - 44;
+		int num3 = num2 - 45;
 		if (!flag2 && extrasOwner != null && num3 >= 0 && num3 < extras.Count)
 		{
 			StartCall(num, extrasOwner, extras[num3].Id, extras[num3].Name);
@@ -318,7 +320,7 @@ public class RydeMeJobs : Script
 	private void StartCall(int h, Job job, int extraId, string name)
 	{
 		Function.Call(Hash.TERMINATE_ALL_SCRIPTS_WITH_THIS_NAME, "appcontacts");
-		Function.Call(Hash.TASK_USE_MOBILE_PHONE, Game.Player.Character.Handle, true);
+		Function.Call(Hash.TASK_USE_MOBILE_PHONE, Game.Player.Character.Handle, true, 1);
 		callScaleform = h;
 		calling = job;
 		callingExtra = extraId;
@@ -326,7 +328,7 @@ public class RydeMeJobs : Script
 		DisplayCallUI(h, name, "CELL_211");
 		dialSound = Function.Call<int>(Hash.GET_SOUND_ID);
 		Function.Call(Hash.PLAY_SOUND_FRONTEND, dialSound, "Dial_and_Remote_Ring", "Phone_SoundSet_Default", true);
-		answerAt = Game.GameTime + ((extraId >= 0) ? 1000 : 2500);
+		answerAt = Game.GameTime + ((extraId < 0) ? 2500 : 1000);
 		hideNoteAt = Game.GameTime + 50;
 		Util.Log("contact called: " + name);
 	}
@@ -343,7 +345,7 @@ public class RydeMeJobs : Script
 
 	private static void DisplayCallUI(int h, string name, string statusLabel)
 	{
-		string text = (Function.Call<bool>(Hash.DOES_TEXT_LABEL_EXIST, statusLabel) ? Function.Call<string>(Hash.GET_FILENAME_FOR_AUDIO_CONVERSATION, statusLabel) : "");
+		string text = ((!Function.Call<bool>(Hash.DOES_TEXT_LABEL_EXIST, statusLabel)) ? string.Empty : Function.Call<string>(Hash.GET_FILENAME_FOR_AUDIO_CONVERSATION, statusLabel));
 		Function.Call(Hash.BEGIN_SCALEFORM_MOVIE_METHOD, h, "SET_DATA_SLOT");
 		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 4);
 		Function.Call(Hash.SCALEFORM_MOVIE_METHOD_ADD_PARAM_INT, 0);
@@ -367,7 +369,7 @@ public class RydeMeJobs : Script
 	{
 		try
 		{
-			int num = Notification.Show("");
+			int num = Notification.Show(string.Empty);
 			Notification.Hide(num);
 			Notification.Hide(num - 1);
 		}
@@ -379,7 +381,7 @@ public class RydeMeJobs : Script
 	private void ClosePhone()
 	{
 		StopDial();
-		Function.Call(Hash.TASK_USE_MOBILE_PHONE, Game.Player.Character.Handle, false);
+		Function.Call(Hash.TASK_USE_MOBILE_PHONE, Game.Player.Character.Handle, false, 1);
 		if (Function.Call<int>(Hash.GET_NUMBER_OF_THREADS_RUNNING_THE_SCRIPT_WITH_THIS_HASH, HashFlashhand) != 0)
 		{
 			int num = PhoneMovie();

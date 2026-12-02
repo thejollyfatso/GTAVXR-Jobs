@@ -71,7 +71,7 @@ public class RideJob : Job
 
 	private int fare;
 
-	private string dropStreet = "";
+	private string dropStreet = string.Empty;
 
 	private int rideStart;
 
@@ -163,7 +163,7 @@ public class RideJob : Job
 		Enter(State.ToPickup);
 		outOfCarSince = -1;
 		Log("job: rider at " + Util.Fmt(pickup) + " (" + (int)Util.Dist2(character.Position, pickup) + " m), " + text + ", node flags " + Util.NodeFlags(node));
-		return "Rider waiting" + ((text.Length > 0) ? (" on " + text) : "") + ". Follow the GPS.";
+		return "Rider waiting" + ((text.Length <= 0) ? string.Empty : (" on " + text)) + ". Follow the GPS.";
 	}
 
 	public override void Update(int now)
@@ -194,14 +194,14 @@ public class RideJob : Job
 			Fail("Your rider is gone. Ride cancelled.", riderLeaves: false);
 			return;
 		}
-		bool num = state == State.Routing || state == State.InRide || state == State.Exiting;
+		bool flag = state == State.Routing || state == State.InRide || state == State.Exiting;
 		int handle = character.Handle;
-		if (!num)
+		if (!flag)
 		{
-			int num2 = CurrentDriverCar();
-			if (num2 != 0)
+			int num = CurrentDriverCar();
+			if (num != 0)
 			{
-				jobVeh = num2;
+				jobVeh = num;
 			}
 		}
 		else if (!Util.Exists(jobVeh) || !Function.Call<bool>(Hash.IS_VEHICLE_DRIVEABLE, jobVeh, false))
@@ -209,8 +209,8 @@ public class RideJob : Job
 			Fail("The car's wrecked. Ride cancelled.", riderLeaves: true);
 			return;
 		}
-		bool flag = jobVeh != 0 && Util.Exists(jobVeh) && Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, handle, jobVeh, false) && Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, jobVeh, -1, false) == handle;
-		if (!flag)
+		bool flag2 = jobVeh != 0 && Util.Exists(jobVeh) && Function.Call<bool>(Hash.IS_PED_IN_VEHICLE, handle, jobVeh, false) && Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT, jobVeh, -1, false) == handle;
+		if (!flag2)
 		{
 			if (outOfCarSince < 0)
 			{
@@ -228,14 +228,14 @@ public class RideJob : Job
 		}
 		Vector3 position = character.Position;
 		Vector3 vector = Util.Pos(rider);
-		float num3 = (flag ? Function.Call<float>(Hash.GET_ENTITY_SPEED, jobVeh) : 0f);
+		float num2 = ((!flag2) ? 0f : Function.Call<float>(Hash.GET_ENTITY_SPEED, jobVeh));
 		switch (state)
 		{
 		case State.ToPickup:
 		{
-			float num5 = Util.Dist2(position, vector);
-			KeepWaiting(num5);
-			if (!flag || !(num5 < 12f) || !(num3 < 1.5f))
+			float num4 = Util.Dist2(position, vector);
+			KeepWaiting(num4);
+			if (!flag2 || !(num4 < 12f) || !(num2 < 1.5f))
 			{
 				break;
 			}
@@ -295,11 +295,11 @@ public class RideJob : Job
 			break;
 		case State.Routing:
 		{
-			bool flag2 = Function.Call<bool>(Hash.GET_GPS_BLIP_ROUTE_FOUND);
-			if (flag2 || now - stateSince > 3000)
+			bool flag3 = Function.Call<bool>(Hash.GET_GPS_BLIP_ROUTE_FOUND);
+			if (flag3 || now - stateSince > 3000)
 			{
-				int num4 = (flag2 ? Function.Call<int>(Hash.GET_GPS_BLIP_ROUTE_LENGTH) : 0);
-				routeMeters = ((num4 > 0) ? ((float)num4) : (Util.Dist2(position, dropoff) * 1.3f));
+				int num3 = (flag3 ? Function.Call<int>(Hash.GET_GPS_BLIP_ROUTE_LENGTH) : 0);
+				routeMeters = ((num3 <= 0) ? (Util.Dist2(position, dropoff) * 1.3f) : ((float)num3));
 				fare = (int)Math.Round(baseFare + perKm * routeMeters / 1000f);
 				estimateMs = (int)(routeMeters / 12f * 1000f);
 				rideStart = now;
@@ -308,8 +308,8 @@ public class RideJob : Job
 				topSpeed = 0f;
 				wasColliding = false;
 				bodyAtStart = Function.Call<float>(Hash.GET_VEHICLE_BODY_HEALTH, jobVeh);
-				Msg("Ride started", "Drop-off" + ((dropStreet.Length > 0) ? (": " + dropStreet) : "") + ". " + (routeMeters / 1000f).ToString("0.0") + " km, fare $" + fare + ".");
-				Log("ride: to " + Util.Fmt(dropoff) + " " + dropStreet + ", node flags " + Util.NodeFlags(dropoff) + ", route " + (int)routeMeters + " m" + (flag2 ? "" : " (estimated)") + ", fare $" + fare);
+				Msg("Ride started", "Drop-off" + ((dropStreet.Length <= 0) ? string.Empty : (": " + dropStreet)) + ". " + (routeMeters / 1000f).ToString("0.0") + " km, fare $" + fare + ".");
+				Log("ride: to " + Util.Fmt(dropoff) + " " + dropStreet + ", node flags " + Util.NodeFlags(dropoff) + ", route " + (int)routeMeters + " m" + ((!flag3) ? " (estimated)" : string.Empty) + ", fare $" + fare);
 				Enter(State.InRide);
 			}
 			break;
@@ -320,20 +320,20 @@ public class RideJob : Job
 			{
 				break;
 			}
-			if (num3 > topSpeed)
+			if (num2 > topSpeed)
 			{
-				topSpeed = num3;
+				topSpeed = num2;
 			}
-			if (num3 > 31f)
+			if (num2 > 31f)
 			{
 				overSpeedMs += 200;
 			}
-			bool flag3 = flag && Function.Call<bool>(Hash.HAS_ENTITY_COLLIDED_WITH_ANYTHING, jobVeh);
-			if (flag3 && !wasColliding)
+			bool flag4 = flag2 && Function.Call<bool>(Hash.HAS_ENTITY_COLLIDED_WITH_ANYTHING, jobVeh);
+			if (flag4 && !wasColliding)
 			{
 				collisions++;
 			}
-			wasColliding = flag3;
+			wasColliding = flag4;
 			if (!dropSnapped && Util.Dist2(position, dropNode) < 400f && Util.PavementNear(dropNode, 25f, out var spot))
 			{
 				dropoff = spot;
@@ -343,7 +343,7 @@ public class RideJob : Job
 					blip.Position = spot;
 				}
 			}
-			if (flag && Util.Dist2(position, dropoff) < 15f && num3 < 1.5f)
+			if (flag2 && Util.Dist2(position, dropoff) < 15f && num2 < 1.5f)
 			{
 				Util.RemoveBlip(blip);
 				blip = null;
@@ -409,7 +409,7 @@ public class RideJob : Job
 	{
 		Game.Player.Money += fare;
 		int num = now - rideStart;
-		float num2 = (Util.Exists(jobVeh) ? Function.Call<float>(Hash.GET_VEHICLE_BODY_HEALTH, jobVeh) : 0f);
+		float num2 = ((!Util.Exists(jobVeh)) ? 0f : Function.Call<float>(Hash.GET_VEHICLE_BODY_HEALTH, jobVeh));
 		Msg("Ride complete", "+$" + fare + ". Thanks for driving with " + ContactName + ".");
 		Log("done: paid $" + fare + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s | collisions " + collisions + " | body damage " + (int)Math.Max(0f, bodyAtStart - num2) + " | top speed " + (int)(topSpeed * 3.6f) + " km/h | over 112 km/h " + overSpeedMs / 1000 + " s");
 		Util.ReleasePed(rider, walkOff: true);
@@ -494,11 +494,7 @@ public class RideJob : Job
 		{
 			return 0;
 		}
-		if (FreeSeat(num) != -2)
-		{
-			return num;
-		}
-		return 0;
+		return (FreeSeat(num) != -2) ? num : 0;
 	}
 
 	private static int FreeSeat(int veh)

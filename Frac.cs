@@ -14,7 +14,7 @@ public struct Frac
 			d = -d;
 		}
 		long num = Gcd(Math.Abs(n), d);
-		if (num == 0L)
+		if (num == 0)
 		{
 			num = 1L;
 		}
@@ -24,7 +24,7 @@ public struct Frac
 
 	private static long Gcd(long a, long b)
 	{
-		while (b != 0L)
+		while (b != 0)
 		{
 			long num = a % b;
 			a = b;
@@ -40,20 +40,12 @@ public struct Frac
 
 	public bool Is(long n)
 	{
-		if (D == 1)
-		{
-			return N == n;
-		}
-		return false;
+		return D == 1 && N == n;
 	}
 
 	public override string ToString()
 	{
-		if (D != 1)
-		{
-			return N + "/" + D;
-		}
-		return N.ToString();
+		return (D != 1) ? (N + "/" + D) : N.ToString();
 	}
 
 	public static Frac Apply(Frac a, int op, Frac b)

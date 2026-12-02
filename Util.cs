@@ -50,11 +50,7 @@ public static class Util
 
 	public static bool Exists(int h)
 	{
-		if (h != 0)
-		{
-			return Function.Call<bool>(Hash.DOES_ENTITY_EXIST, h);
-		}
-		return false;
+		return h != 0 && Function.Call<bool>(Hash.DOES_ENTITY_EXIST, h);
 	}
 
 	public static bool Dead(int h)
@@ -186,12 +182,13 @@ public static class Util
 	{
 		node = Vector3.Zero;
 		heading = 0f;
-		int num = ((avoidFlags != 0) ? 80 : 40);
+		int num = ((avoidFlags == 0) ? 40 : 80);
 		for (int i = 0; i < num; i++)
 		{
 			double num2 = Rng.NextDouble() * Math.PI * 2.0;
 			float num3 = min + (float)Rng.NextDouble() * (max - min);
-			if (!RoadNear(new Vector3(from.X + (float)Math.Cos(num2) * num3, from.Y + (float)Math.Sin(num2) * num3, from.Z), out var node2, out var heading2))
+			Vector3 p = new Vector3(from.X + (float)Math.Cos(num2) * num3, from.Y + (float)Math.Sin(num2) * num3, from.Z);
+			if (!RoadNear(p, out var node2, out var heading2))
 			{
 				continue;
 			}
@@ -225,13 +222,14 @@ public static class Util
 			int result = outputArgument.GetResult<int>();
 			if (result == 0)
 			{
-				return "";
+				return string.Empty;
 			}
-			return Function.Call<string>(Hash.GET_STREET_NAME_FROM_HASH_KEY, result) ?? "";
+			string text = Function.Call<string>(Hash.GET_STREET_NAME_FROM_HASH_KEY, result);
+			return text ?? string.Empty;
 		}
 		catch (Exception)
 		{
-			return "";
+			return string.Empty;
 		}
 	}
 
@@ -321,7 +319,7 @@ public static class Util
 		}
 		Vector3 vector = Pos(ped);
 		OutputArgument outputArgument = new OutputArgument();
-		if (Function.Call<bool>(Hash.GET_GROUND_Z_FOR_3D_COORD, vector.X, vector.Y, vector.Z + 2f, outputArgument, false))
+		if (Function.Call<bool>(Hash.GET_GROUND_Z_FOR_3D_COORD, vector.X, vector.Y, vector.Z + 2f, outputArgument, false, false))
 		{
 			float result = outputArgument.GetResult<float>();
 			Function.Call(Hash.SET_ENTITY_COORDS_NO_OFFSET, ped, vector.X, vector.Y, result + 1f, false, false, false);

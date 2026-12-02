@@ -15,7 +15,7 @@ public abstract class RepairPuzzle
 
 	protected Random Rng;
 
-	public string Answer = "";
+	public string Answer = string.Empty;
 
 	public abstract string Kind { get; }
 
