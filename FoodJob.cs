@@ -54,6 +54,10 @@ public class FoodJob : Job
 
 	private readonly int awayMs;
 
+	private const float TipSpeedWeight = 0.8f;
+
+	private const float ArriveMetres = 60f;
+
 	private readonly List<Spot> restaurants = new List<Spot>();
 
 	private readonly List<Spot> dropoffs = new List<Spot>();
@@ -82,7 +86,13 @@ public class FoodJob : Job
 
 	private int collisions;
 
+	private int arriveAt = -1;
+
 	private bool wasColliding;
+
+	private readonly BodyWatch body = new BodyWatch();
+
+	private readonly TipPayout tipPay = new TipPayout("[food]");
 
 	private const string BagModel = "prop_food_bag1";
 
@@ -125,6 +135,11 @@ public class FoodJob : Job
 	private void Log(string s)
 	{
 		Util.Log("[food] " + s);
+	}
+
+	public override void Background()
+	{
+		tipPay.Step(Game.GameTime);
 	}
 
 	private void LoadLocations()
@@ -441,9 +456,15 @@ public class FoodJob : Job
 				routeMeters = ((num2 <= 0) ? (Util.Dist2(position, cust.P) * 1.3f) : ((float)num2));
 				pay = (int)Math.Round(baseFare + perKm * routeMeters / 1000f);
 				estimateMs = (int)(routeMeters / 12f * 1000f);
-				orderStart = now;
+				orderStart = -1;
+				arriveAt = -1;
 				collisions = 0;
 				wasColliding = false;
+				body.Reset();
+				if (Util.Exists(jobVeh))
+				{
+					body.Step(jobVeh);
+				}
 				string text = Util.StreetName(cust.Curb);
 				Msg("Order picked up", "Deliver to " + Describe(cust) + ((text.Length <= 0) ? string.Empty : (" on " + text)) + ". " + (routeMeters / 1000f).ToString("0.0") + " km, pay $" + pay + ".");
 				Log("deliver: " + cust.Cat + " " + text + ", route " + (int)routeMeters + " m" + ((!flag4) ? " (estimated)" : string.Empty) + ", pay $" + pay);
@@ -452,6 +473,10 @@ public class FoodJob : Job
 			break;
 		}
 		case State.ToCustomer:
+			if (Util.Exists(jobVeh))
+			{
+				body.Step(jobVeh);
+			}
 			if (flag && Util.Exists(jobVeh))
 			{
 				bool flag3 = Function.Call<bool>(Hash.HAS_ENTITY_COLLIDED_WITH_ANYTHING, jobVeh);
@@ -460,6 +485,15 @@ public class FoodJob : Job
 					collisions++;
 				}
 				wasColliding = flag3;
+			}
+			if (orderStart < 0 && flag)
+			{
+				orderStart = now;
+			}
+			if (orderStart >= 0 && arriveAt < 0 && !flag && Math.Min(Util.Dist2(position, cust.Curb), Util.Dist2(position, cust.P)) < 60f)
+			{
+				arriveAt = now;
+				Log("arrived after " + (now - orderStart) / 1000 + " s");
 			}
 			KeepCustomerWaiting(position);
 			if (custPlaced && !flag)
@@ -501,9 +535,14 @@ public class FoodJob : Job
 
 	private void Complete(int now)
 	{
+		int num = ((orderStart >= 0) ? (((arriveAt < 0) ? now : arriveAt) - orderStart) : 0);
+		float speed = Tips.Speed(num, estimateMs);
+		float care = Tips.Care(body.Lost);
+		int num2 = Tips.Amount(speed, care, 0.8f);
 		Game.Player.Money += pay;
-		Msg("Order delivered", "+$" + pay + ". Thanks for delivering with " + ContactName + ".");
-		Log("done: paid $" + pay + " | time " + (now - orderStart) / 1000 + " s vs estimate " + estimateMs / 1000 + " s | collisions " + collisions);
+		tipPay.Schedule(num2, now);
+		Msg("Order delivered", "Pay +$" + pay + ". Tip +$" + num2 + ". Thanks for delivering with " + ContactName + ".");
+		Log("done: paid $" + pay + " + tip $" + num2 + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s | body damage " + (int)body.Lost + " | speed score " + speed.ToString("0.00") + ", care score " + care.ToString("0.00") + " | collisions " + collisions);
 		Util.ReleasePed(customer, walkOff: true);
 		if (Util.Exists(bag))
 		{
@@ -539,6 +578,7 @@ public class FoodJob : Job
 		shop = (cust = null);
 		jobVeh = 0;
 		awaySince = -1;
+		arriveAt = -1;
 		state = State.Idle;
 	}
 

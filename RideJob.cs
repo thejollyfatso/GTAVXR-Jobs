@@ -35,6 +35,8 @@ public class RideJob : Job
 
 	private const int AvoidNodes = 64;
 
+	private const float TipSpeedWeight = 0.5f;
+
 	private State state;
 
 	private int rider;
@@ -81,11 +83,15 @@ public class RideJob : Job
 
 	private int overSpeedMs;
 
+	private int arriveAt = -1;
+
 	private float topSpeed;
 
-	private float bodyAtStart;
-
 	private bool wasColliding;
+
+	private readonly BodyWatch body = new BodyWatch();
+
+	private readonly TipPayout tipPay = new TipPayout("[ride]");
 
 	public override bool Active => state != State.Idle;
 
@@ -120,6 +126,11 @@ public class RideJob : Job
 		Util.DeleteEntity(rider);
 		rider = 0;
 		state = State.Idle;
+	}
+
+	public override void Background()
+	{
+		tipPay.Step(Game.GameTime);
 	}
 
 	public override string Request()
@@ -303,11 +314,13 @@ public class RideJob : Job
 				fare = (int)Math.Round(baseFare + perKm * routeMeters / 1000f);
 				estimateMs = (int)(routeMeters / 12f * 1000f);
 				rideStart = now;
+				arriveAt = -1;
 				collisions = 0;
 				overSpeedMs = 0;
 				topSpeed = 0f;
 				wasColliding = false;
-				bodyAtStart = Function.Call<float>(Hash.GET_VEHICLE_BODY_HEALTH, jobVeh);
+				body.Reset();
+				body.Step(jobVeh);
 				Msg("Ride started", "Drop-off" + ((dropStreet.Length <= 0) ? string.Empty : (": " + dropStreet)) + ". " + (routeMeters / 1000f).ToString("0.0") + " km, fare $" + fare + ".");
 				Log("ride: to " + Util.Fmt(dropoff) + " " + dropStreet + ", node flags " + Util.NodeFlags(dropoff) + ", route " + (int)routeMeters + " m" + ((!flag3) ? " (estimated)" : string.Empty) + ", fare $" + fare);
 				Enter(State.InRide);
@@ -320,6 +333,7 @@ public class RideJob : Job
 			{
 				break;
 			}
+			body.Step(jobVeh);
 			if (num2 > topSpeed)
 			{
 				topSpeed = num2;
@@ -345,6 +359,7 @@ public class RideJob : Job
 			}
 			if (flag2 && Util.Dist2(position, dropoff) < 15f && num2 < 1.5f)
 			{
+				arriveAt = now;
 				Util.RemoveBlip(blip);
 				blip = null;
 				Function.Call(Hash.TASK_LEAVE_VEHICLE, rider, jobVeh, 0);
@@ -407,11 +422,14 @@ public class RideJob : Job
 
 	private void Complete(int now)
 	{
+		int num = ((arriveAt < 0) ? now : arriveAt) - rideStart;
+		float speed = Tips.Speed(num, estimateMs);
+		float care = Tips.Care(body.Lost);
+		int num2 = Tips.Amount(speed, care, 0.5f);
 		Game.Player.Money += fare;
-		int num = now - rideStart;
-		float num2 = ((!Util.Exists(jobVeh)) ? 0f : Function.Call<float>(Hash.GET_VEHICLE_BODY_HEALTH, jobVeh));
-		Msg("Ride complete", "+$" + fare + ". Thanks for driving with " + ContactName + ".");
-		Log("done: paid $" + fare + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s | collisions " + collisions + " | body damage " + (int)Math.Max(0f, bodyAtStart - num2) + " | top speed " + (int)(topSpeed * 3.6f) + " km/h | over 112 km/h " + overSpeedMs / 1000 + " s");
+		tipPay.Schedule(num2, now);
+		Msg("Ride complete", "Fare +$" + fare + ". Tip +$" + num2 + ". Thanks for driving with " + ContactName + ".");
+		Log("done: paid $" + fare + " + tip $" + num2 + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s | body damage " + (int)body.Lost + " | speed score " + speed.ToString("0.00") + ", care score " + care.ToString("0.00") + " | collisions " + collisions + " | top speed " + (int)(topSpeed * 3.6f) + " km/h | over 112 km/h " + overSpeedMs / 1000 + " s");
 		Util.ReleasePed(rider, walkOff: true);
 		Clear();
 	}
@@ -435,6 +453,7 @@ public class RideJob : Job
 		jobVeh = 0;
 		frozen = (snapped = (dropSnapped = false));
 		outOfCarSince = (riderOutSince = -1);
+		arriveAt = -1;
 		state = State.Idle;
 	}
 
