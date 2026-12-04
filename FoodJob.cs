@@ -56,13 +56,11 @@ public class FoodJob : Job
 
 	private const float TipSpeedWeight = 0.9f;
 
-	private static readonly float[] TipBandScore = new float[5] { 0.1f, 0.4f, 0.7f, 0.95f, 1f };
+	private static readonly float[] TipScore = new float[7] { 0.15f, 0.3f, 0.45f, 0.6f, 0.75f, 0.95f, 1f };
 
-	private static readonly float[] TipBandShare = new float[5] { 0f, 0.18f, 0.25f, 0.3f, 1f };
+	private static readonly float[] TipDollars = new float[7] { 2f, 8f, 18f, 28f, 35f, 45f, 70f };
 
-	private const int OrderMin = 20;
-
-	private const int OrderMax = 90;
+	private const int TotalCap = 80;
 
 	private const float ArriveMetres = 60f;
 
@@ -87,8 +85,6 @@ public class FoodJob : Job
 	private float routeMeters;
 
 	private int pay;
-
-	private int orderTotal;
 
 	private int orderStart;
 
@@ -360,7 +356,6 @@ public class FoodJob : Job
 		}
 		shop = spot;
 		cust = spot2;
-		orderTotal = 20 + Util.Rng.Next(71);
 		jobVeh = num;
 		awaySince = -1;
 		blip = Util.SetBlip(blip, shop.Curb, "RydeMeat pickup", 5);
@@ -553,12 +548,12 @@ public class FoodJob : Job
 		float num2 = Tips.RouteForTip(routeMeters, tripFrom, cust.Curb);
 		float speed = Tips.Speed(num2, num);
 		float care = Tips.Care(body.Lost);
-		float num3 = Tips.Share(speed, care, 0.9f, TipBandScore, TipBandShare);
-		int num4 = Tips.Amount(orderTotal, num3);
+		float score = Tips.Score(speed, care, 0.9f);
+		int num3 = Tips.Amount(score, TipScore, TipDollars, pay, 80);
 		Game.Player.Money += pay;
-		tipPay.Schedule(num4, now);
-		Msg("Order delivered", "Pay +$" + pay + ". Tip +$" + num4 + ". Thanks for delivering with " + ContactName + ".");
-		Log("done: paid $" + pay + " + tip $" + num4 + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s, average " + ((num > 0) ? ((int)(num2 / ((float)num / 1000f) * 3.6f)) : 0) + " km/h over " + (int)num2 + " m | body damage " + (int)body.Lost + " | speed score " + speed.ToString("0.00") + ", care score " + care.ToString("0.00") + ", tip " + (int)(num3 * 100f) + "% | order $" + orderTotal + " | collisions " + collisions);
+		tipPay.Schedule(num3, now);
+		Msg("Order delivered", "Pay +$" + pay + ". Tip +$" + num3 + ". Thanks for delivering with " + ContactName + ".");
+		Log("done: paid $" + pay + " + tip $" + num3 + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s, average " + ((num > 0) ? ((int)(num2 / ((float)num / 1000f) * 3.6f)) : 0) + " km/h over " + (int)num2 + " m | body damage " + (int)body.Lost + " | speed score " + speed.ToString("0.00") + ", care score " + care.ToString("0.00") + ", score " + score.ToString("0.00") + " | collisions " + collisions);
 		Util.ReleasePed(customer, walkOff: true);
 		if (Util.Exists(bag))
 		{

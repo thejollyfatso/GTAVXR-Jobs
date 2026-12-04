@@ -37,6 +37,12 @@ public class RideJob : Job
 
 	private const float TipSpeedWeight = 0.5f;
 
+	private static readonly float[] TipScore = new float[6] { 0.2f, 0.5f, 0.7f, 0.9f, 0.97f, 1f };
+
+	private static readonly float[] TipDollars = new float[6] { 0f, 10f, 18f, 25f, 32f, 45f };
+
+	private const int TotalCap = 60;
+
 	private State state;
 
 	private int rider;
@@ -429,12 +435,12 @@ public class RideJob : Job
 		float num2 = Tips.RouteForTip(routeMeters, tripFrom, dropoff);
 		float speed = Tips.Speed(num2, num);
 		float care = Tips.Care(body.Lost);
-		float num3 = Tips.Share(speed, care, 0.5f);
-		int num4 = Tips.Amount(fare, num3);
+		float score = Tips.Score(speed, care, 0.5f);
+		int num3 = Tips.Amount(score, TipScore, TipDollars, fare, 60);
 		Game.Player.Money += fare;
-		tipPay.Schedule(num4, now);
-		Msg("Ride complete", "Fare +$" + fare + ". Tip +$" + num4 + ". Thanks for driving with " + ContactName + ".");
-		Log("done: paid $" + fare + " + tip $" + num4 + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s, average " + ((num > 0) ? ((int)(num2 / ((float)num / 1000f) * 3.6f)) : 0) + " km/h over " + (int)num2 + " m | body damage " + (int)body.Lost + " | speed score " + speed.ToString("0.00") + ", care score " + care.ToString("0.00") + ", tip " + (int)(num3 * 100f) + "% | collisions " + collisions + " | top speed " + (int)(topSpeed * 3.6f) + " km/h | over 112 km/h " + overSpeedMs / 1000 + " s");
+		tipPay.Schedule(num3, now);
+		Msg("Ride complete", "Fare +$" + fare + ". Tip +$" + num3 + ". Thanks for driving with " + ContactName + ".");
+		Log("done: paid $" + fare + " + tip $" + num3 + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s, average " + ((num > 0) ? ((int)(num2 / ((float)num / 1000f) * 3.6f)) : 0) + " km/h over " + (int)num2 + " m | body damage " + (int)body.Lost + " | speed score " + speed.ToString("0.00") + ", care score " + care.ToString("0.00") + ", score " + score.ToString("0.00") + " | collisions " + collisions + " | top speed " + (int)(topSpeed * 3.6f) + " km/h | over 112 km/h " + overSpeedMs / 1000 + " s");
 		Util.ReleasePed(rider, walkOff: true);
 		Clear();
 	}

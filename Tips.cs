@@ -3,17 +3,11 @@ using GTA.Math;
 
 public static class Tips
 {
-	public const int Max = 50;
-
 	public const int DelayMs = 3000;
 
 	public const float SlowMs = 14f;
 
 	public const float FastMs = 45f;
-
-	private static readonly float[] BandScore = new float[5] { 0.15f, 0.5f, 0.8f, 0.95f, 1f };
-
-	private static readonly float[] BandShare = new float[5] { 0f, 0.1f, 0.2f, 0.3f, 1f };
 
 	public static float Speed(float routeMeters, int tookMs)
 	{
@@ -30,31 +24,31 @@ public static class Tips
 		return Clamp01(1f - bodyLost / 300f);
 	}
 
-	public static float Share(float speed, float care, float speedWeight)
+	public static float Score(float speed, float care, float speedWeight)
 	{
-		return Share(speed, care, speedWeight, BandScore, BandShare);
+		return Clamp01(speedWeight * speed + (1f - speedWeight) * care);
 	}
 
-	public static float Share(float speed, float care, float speedWeight, float[] bandScore, float[] bandShare)
+	public static int Amount(float score, float[] scores, float[] dollars, int basePay, int cap)
 	{
-		float num = Clamp01(speedWeight * speed + (1f - speedWeight) * care);
-		if (num <= bandScore[0])
+		float num = dollars[dollars.Length - 1];
+		if (score <= scores[0])
 		{
-			return 0f;
+			num = dollars[0];
 		}
-		for (int i = 1; i < bandScore.Length; i++)
+		else
 		{
-			if (num <= bandScore[i])
+			for (int i = 1; i < scores.Length; i++)
 			{
-				return bandShare[i - 1] + (bandShare[i] - bandShare[i - 1]) * (num - bandScore[i - 1]) / (bandScore[i] - bandScore[i - 1]);
+				if (score <= scores[i])
+				{
+					num = dollars[i - 1] + (dollars[i] - dollars[i - 1]) * (score - scores[i - 1]) / (scores[i] - scores[i - 1]);
+					break;
+				}
 			}
 		}
-		return bandShare[bandShare.Length - 1];
-	}
-
-	public static int Amount(int fare, float share)
-	{
-		return Math.Max(0, Math.Min(50, (int)Math.Floor((float)fare * share)));
+		int val = (int)Math.Floor(num);
+		return Math.Max(0, Math.Min(val, cap - basePay));
 	}
 
 	public static float RouteForTip(float routeMeters, Vector3 from, Vector3 to)
