@@ -89,6 +89,8 @@ public class RideJob : Job
 
 	private bool wasColliding;
 
+	private Vector3 tripFrom;
+
 	private readonly BodyWatch body = new BodyWatch();
 
 	private readonly TipPayout tipPay = new TipPayout("[ride]");
@@ -321,6 +323,7 @@ public class RideJob : Job
 				wasColliding = false;
 				body.Reset();
 				body.Step(jobVeh);
+				tripFrom = position;
 				Msg("Ride started", "Drop-off" + ((dropStreet.Length <= 0) ? string.Empty : (": " + dropStreet)) + ". " + (routeMeters / 1000f).ToString("0.0") + " km, fare $" + fare + ".");
 				Log("ride: to " + Util.Fmt(dropoff) + " " + dropStreet + ", node flags " + Util.NodeFlags(dropoff) + ", route " + (int)routeMeters + " m" + ((!flag3) ? " (estimated)" : string.Empty) + ", fare $" + fare);
 				Enter(State.InRide);
@@ -423,13 +426,15 @@ public class RideJob : Job
 	private void Complete(int now)
 	{
 		int num = ((arriveAt < 0) ? now : arriveAt) - rideStart;
-		float speed = Tips.Speed(num, estimateMs);
+		float num2 = Tips.RouteForTip(routeMeters, tripFrom, dropoff);
+		float speed = Tips.Speed(num2, num);
 		float care = Tips.Care(body.Lost);
-		int num2 = Tips.Amount(speed, care, 0.5f);
+		float num3 = Tips.Share(speed, care, 0.5f);
+		int num4 = Tips.Amount(fare, num3);
 		Game.Player.Money += fare;
-		tipPay.Schedule(num2, now);
-		Msg("Ride complete", "Fare +$" + fare + ". Tip +$" + num2 + ". Thanks for driving with " + ContactName + ".");
-		Log("done: paid $" + fare + " + tip $" + num2 + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s | body damage " + (int)body.Lost + " | speed score " + speed.ToString("0.00") + ", care score " + care.ToString("0.00") + " | collisions " + collisions + " | top speed " + (int)(topSpeed * 3.6f) + " km/h | over 112 km/h " + overSpeedMs / 1000 + " s");
+		tipPay.Schedule(num4, now);
+		Msg("Ride complete", "Fare +$" + fare + ". Tip +$" + num4 + ". Thanks for driving with " + ContactName + ".");
+		Log("done: paid $" + fare + " + tip $" + num4 + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s, average " + ((num > 0) ? ((int)(num2 / ((float)num / 1000f) * 3.6f)) : 0) + " km/h over " + (int)num2 + " m | body damage " + (int)body.Lost + " | speed score " + speed.ToString("0.00") + ", care score " + care.ToString("0.00") + ", tip " + (int)(num3 * 100f) + "% | collisions " + collisions + " | top speed " + (int)(topSpeed * 3.6f) + " km/h | over 112 km/h " + overSpeedMs / 1000 + " s");
 		Util.ReleasePed(rider, walkOff: true);
 		Clear();
 	}

@@ -54,7 +54,15 @@ public class FoodJob : Job
 
 	private readonly int awayMs;
 
-	private const float TipSpeedWeight = 0.8f;
+	private const float TipSpeedWeight = 0.9f;
+
+	private static readonly float[] TipBandScore = new float[5] { 0.1f, 0.4f, 0.7f, 0.95f, 1f };
+
+	private static readonly float[] TipBandShare = new float[5] { 0f, 0.18f, 0.25f, 0.3f, 1f };
+
+	private const int OrderMin = 20;
+
+	private const int OrderMax = 90;
 
 	private const float ArriveMetres = 60f;
 
@@ -80,6 +88,8 @@ public class FoodJob : Job
 
 	private int pay;
 
+	private int orderTotal;
+
 	private int orderStart;
 
 	private int estimateMs;
@@ -89,6 +99,8 @@ public class FoodJob : Job
 	private int arriveAt = -1;
 
 	private bool wasColliding;
+
+	private Vector3 tripFrom;
 
 	private readonly BodyWatch body = new BodyWatch();
 
@@ -348,6 +360,7 @@ public class FoodJob : Job
 		}
 		shop = spot;
 		cust = spot2;
+		orderTotal = 20 + Util.Rng.Next(71);
 		jobVeh = num;
 		awaySince = -1;
 		blip = Util.SetBlip(blip, shop.Curb, "RydeMeat pickup", 5);
@@ -461,10 +474,6 @@ public class FoodJob : Job
 				collisions = 0;
 				wasColliding = false;
 				body.Reset();
-				if (Util.Exists(jobVeh))
-				{
-					body.Step(jobVeh);
-				}
 				string text = Util.StreetName(cust.Curb);
 				Msg("Order picked up", "Deliver to " + Describe(cust) + ((text.Length <= 0) ? string.Empty : (" on " + text)) + ". " + (routeMeters / 1000f).ToString("0.0") + " km, pay $" + pay + ".");
 				Log("deliver: " + cust.Cat + " " + text + ", route " + (int)routeMeters + " m" + ((!flag4) ? " (estimated)" : string.Empty) + ", pay $" + pay);
@@ -473,7 +482,7 @@ public class FoodJob : Job
 			break;
 		}
 		case State.ToCustomer:
-			if (Util.Exists(jobVeh))
+			if (orderStart >= 0 && arriveAt < 0 && Util.Exists(jobVeh))
 			{
 				body.Step(jobVeh);
 			}
@@ -489,6 +498,11 @@ public class FoodJob : Job
 			if (orderStart < 0 && flag)
 			{
 				orderStart = now;
+				tripFrom = position;
+				if (Util.Exists(jobVeh))
+				{
+					body.Step(jobVeh);
+				}
 			}
 			if (orderStart >= 0 && arriveAt < 0 && !flag && Math.Min(Util.Dist2(position, cust.Curb), Util.Dist2(position, cust.P)) < 60f)
 			{
@@ -536,13 +550,15 @@ public class FoodJob : Job
 	private void Complete(int now)
 	{
 		int num = ((orderStart >= 0) ? (((arriveAt < 0) ? now : arriveAt) - orderStart) : 0);
-		float speed = Tips.Speed(num, estimateMs);
+		float num2 = Tips.RouteForTip(routeMeters, tripFrom, cust.Curb);
+		float speed = Tips.Speed(num2, num);
 		float care = Tips.Care(body.Lost);
-		int num2 = Tips.Amount(speed, care, 0.8f);
+		float num3 = Tips.Share(speed, care, 0.9f, TipBandScore, TipBandShare);
+		int num4 = Tips.Amount(orderTotal, num3);
 		Game.Player.Money += pay;
-		tipPay.Schedule(num2, now);
-		Msg("Order delivered", "Pay +$" + pay + ". Tip +$" + num2 + ". Thanks for delivering with " + ContactName + ".");
-		Log("done: paid $" + pay + " + tip $" + num2 + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s | body damage " + (int)body.Lost + " | speed score " + speed.ToString("0.00") + ", care score " + care.ToString("0.00") + " | collisions " + collisions);
+		tipPay.Schedule(num4, now);
+		Msg("Order delivered", "Pay +$" + pay + ". Tip +$" + num4 + ". Thanks for delivering with " + ContactName + ".");
+		Log("done: paid $" + pay + " + tip $" + num4 + " | time " + num / 1000 + " s vs estimate " + estimateMs / 1000 + " s, average " + ((num > 0) ? ((int)(num2 / ((float)num / 1000f) * 3.6f)) : 0) + " km/h over " + (int)num2 + " m | body damage " + (int)body.Lost + " | speed score " + speed.ToString("0.00") + ", care score " + care.ToString("0.00") + ", tip " + (int)(num3 * 100f) + "% | order $" + orderTotal + " | collisions " + collisions);
 		Util.ReleasePed(customer, walkOff: true);
 		if (Util.Exists(bag))
 		{
